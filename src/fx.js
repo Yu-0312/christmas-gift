@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SplatMesh, dyno } from '@sparkjsdev/spark';
 import { rnd, rr, heartShape, radialSprite, starFlareTexture, makeInteractive, interactives, state, colliders, clamp } from './util.js';
 import { sfxPop, sfxFloat, sfxBell } from './audio.js';
-import { tr } from './i18n.js';
+import { tr, onLanguageChange } from './i18n.js';
 import { ROOM } from './cabin.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -16,10 +16,15 @@ export function createFX(scene) {
   // ---------- toast & flash ----------
   const toastEl = document.getElementById('toast');
   let toastT = null;
+  let toastSource = '';
   fx.toast = (msg) => {
-    toastEl.textContent = tr(msg); toastEl.classList.add('show');
+    toastSource = msg;
+    toastEl.textContent = tr(toastSource); toastEl.classList.add('show');
     clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2600);
   };
+  onLanguageChange(() => {
+    if (toastEl.classList.contains('show')) toastEl.textContent = tr(toastSource);
+  });
   const flashEl = document.getElementById('flash');
   const flashLight = new THREE.PointLight(0xffb0a0, 0, 6, 2); scene.add(flashLight);
   let flashT = -1;

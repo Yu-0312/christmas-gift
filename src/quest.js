@@ -3,6 +3,7 @@
 export const QUEST_STAGES = ['meet-fox', 'find-can', 'fill-can', 'water-rose', 'complete'];
 const TARGETS = ['fox', 'can', 'spring', 'rose'];
 const ITEMS = ['none', 'none', 'empty-can', 'water-can', 'none'];
+const identity = (text) => text;
 
 export function createQuestState() {
   return { stage: 'meet-fox', item: 'none', complete: false };
@@ -44,22 +45,32 @@ const PAGES = {
   },
 };
 
-export function questPage(current) { return PAGES[current.stage] || PAGES['meet-fox']; }
+// Keep story state independent of the UI language. Localise fresh copies when
+// rendering so a language change never resets progress or freezes old wording.
+export function questPage(current, translate = identity) {
+  const page = PAGES[current.stage] || PAGES['meet-fox'];
+  return {
+    ...page,
+    title: translate(page.title), objective: translate(page.objective),
+    clue: translate(page.clue), focus: translate(page.focus),
+    marker: translate(page.marker), item: translate(page.item),
+  };
+}
 
-export function questTargetLabel(current, target) {
+export function questTargetLabel(current, target, translate = identity) {
   const page = questPage(current);
-  if (page.target === target && !current.complete) return page.marker;
-  if (target === 'fox') return '狐狸 · 再聽聽牠的話';
-  if (target === 'can') return '小屋旁的水壺';
-  if (target === 'spring') return '池邊的清泉';
-  if (target === 'rose') return current.complete ? '玫瑰 · 靜靜陪她一會' : '玻璃罩裡的玫瑰';
+  if (page.target === target && !current.complete) return translate(page.marker);
+  if (target === 'fox') return translate('狐狸 · 再聽聽牠的話');
+  if (target === 'can') return translate('小屋旁的水壺');
+  if (target === 'spring') return translate('池邊的清泉');
+  if (target === 'rose') return translate(current.complete ? '玫瑰 · 靜靜陪她一會' : '玻璃罩裡的玫瑰');
   return '';
 }
 
-export function questFeedback(current, target) {
-  if (target === 'fox' && current.stage !== 'meet-fox') return questPage(current).clue;
-  if (target === 'rose' && !current.complete) return '玫瑰安靜地垂著花瓣。' + questPage(current).objective + '。';
-  if (target === 'spring' && current.item === 'none') return '清泉很涼。也許待會能用得上。';
-  if (target === 'can' && current.stage === 'meet-fox') return '一只舊水壺放在小屋旁。先和這裡的新朋友打個招呼吧。';
-  return questPage(current).clue;
+export function questFeedback(current, target, translate = identity) {
+  if (target === 'fox' && current.stage !== 'meet-fox') return translate(questPage(current).clue);
+  if (target === 'rose' && !current.complete) return translate('玫瑰安靜地垂著花瓣。' + questPage(current).objective + '。');
+  if (target === 'spring' && current.item === 'none') return translate('清泉很涼。也許待會能用得上。');
+  if (target === 'can' && current.stage === 'meet-fox') return translate('一只舊水壺放在小屋旁。先和這裡的新朋友打個招呼吧。');
+  return translate(questPage(current).clue);
 }

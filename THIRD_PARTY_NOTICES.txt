@@ -19,3 +19,9 @@ Copied from public/fonts/OFL.txt; the original remains beside the font.
 These notices apply to the components listed above. They do not assign or
 infer a license for the original application, character designs, or other
 artwork and input assets.
+
+opencc-js 1.4.2 and bundled OpenCC dictionary data
+Code: MIT License, licenses/opencc-js-MIT.txt
+Dictionary data: Apache-2.0, licenses/opencc-data-Apache-2.0.txt
+Upstream notices: licenses/opencc-js-third-party.md
+https://github.com/nk2028/opencc-js

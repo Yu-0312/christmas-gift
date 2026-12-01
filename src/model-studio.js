@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createPlush } from './plush.js';
+import { initLang, tr, setLang, i18n, onLanguageChange } from './i18n.js';
+
+initLang();
 
 const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight);
@@ -20,6 +23,26 @@ const rim=new THREE.DirectionalLight(0xffffff,1.8);rim.position.set(0,3,-3);scen
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:'#eeebe6',roughness:1}));floor.rotation.x=-Math.PI/2;floor.position.y=-.001;floor.receiveShadow=true;scene.add(floor);
 const names={bunny:['米菲兔','圓潤耳朵 · 黑色刺繡五官 · 經典橘色洋裝'],bear:['輕鬆熊','圓圓臉頰 · 奶油色口鼻 · 軟胖小肚子'],owl:['依依的雪鴞','蓬鬆面盤 · 圓圓大眼睛 · 短短小翅膀'],prince:['小王子','金色毛氈髮束 · 綠色布衣 · 柔軟黃圍巾'],fox:['狐狸','圓潤臉頰 · 奶油色胸口 · 蓬鬆白尾尖'],friends:['聖誕小夥伴','給依依的三位小小守護者'],story:['星球小夥伴','把星星、玫瑰，和溫柔的陪伴送給妳']};
 let current=null,box=null,kind='bunny',view='front'; const cache=new Map();
+const returnLink=document.getElementById('back-to-gift');
+function updateReturnLink(){
+ const url=new URL(returnLink.getAttribute('href'),document.baseURI);
+ url.hash=i18n.lang==='zh-TW'?'tw':'cn';
+ returnLink.href=url.href;
+}
+function refreshStudioText(){
+ document.getElementById('name').textContent=tr(names[kind][0]);
+ document.getElementById('detail').textContent=tr(names[kind][1]);
+ document.getElementById('model-options').setAttribute('aria-label',tr('選擇角色'));
+ document.getElementById('language-options').setAttribute('aria-label',tr('選擇語言'));
+ document.getElementById('views').setAttribute('aria-label',tr('檢視角度'));
+ renderer.domElement.setAttribute('aria-label',tr('角色預覽，拖曳旋轉，滾輪拉近'));
+ document.querySelectorAll('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lang===i18n.lang)));
+ updateReturnLink();
+}
+onLanguageChange(refreshStudioText);
+document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang)));
+returnLink.addEventListener('click',updateReturnLink);
+refreshStudioText();
 async function getModel(k){
  if(cache.has(k))return cache.get(k);
  let m;
@@ -45,7 +68,7 @@ async function select(k){
  document.getElementById('loading').hidden=false;
  const model=await getModel(k);if(current)scene.remove(current);current=model;scene.add(current);kind=k;
  box=new THREE.Box3().setFromObject(current);current.position.y-=box.min.y;box.setFromObject(current);
- document.getElementById('name').textContent=names[k][0];document.getElementById('detail').textContent=names[k][1];
+ refreshStudioText();
  document.querySelectorAll('[data-model]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.model===k)));
  document.getElementById('loading').hidden=true;aim();
 }

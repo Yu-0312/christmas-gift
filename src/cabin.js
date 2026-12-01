@@ -7,6 +7,7 @@ import {
   addCircleCollider, noiseSpeckle, knitTexture, state, clamp, starShape,
 } from './util.js';
 import { sfxSlide, sfxHiss, musicBox, sfxSoft, sfxPop } from './audio.js';
+import { tr, registerTextTexture } from './i18n.js';
 
 export const ROOM = { W: 8.2, D: 8.3, H: 4.8, x0: -4.1, x1: 4.1, z0: -4.15, z1: 4.15 };
 export const WIN = { w: 6.0, h: 2.5, cy: 2.42, r: 0.38, z: -4.15 };
@@ -509,7 +510,7 @@ function buildDesk(room, B, fx) {
   B.add(new THREE.SphereGeometry(0.022, 12, 8), M.copper, [3.205, top + 0.034, -0.611], [0, -0.25, 0], [0.7, 0.15, 1]);
 
   // The card is part of the cabin itself, so the gift feels made for 依依.
-  const cardTex = canvasTex(640, 480, (g, w, h) => {
+  const drawCard = (g, w, h) => {
     g.fillStyle = '#efe4cf'; g.fillRect(0, 0, w, h);
     g.strokeStyle = '#b89560'; g.lineWidth = 3; g.strokeRect(22, 22, w - 44, h - 44);
     g.fillStyle = '#274b43'; g.fillRect(42, 42, w - 84, 122);
@@ -517,10 +518,12 @@ function buildDesk(room, B, fx) {
     for (let i = 0; i < 22; i++) { const x = 62 + (i * 137 % 516), y = 60 + (i * 43 % 85); g.beginPath(); g.arc(x, y, i % 5 === 0 ? 2.6 : 1.3, 0, Math.PI * 2); g.fill(); }
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '30px Georgia, serif'; g.fillText('A CHRISTMAS AMONG THE STARS', w / 2, 108);
-    g.fillStyle = '#6e2636'; g.font = 'bold 64px "PingFang TC", "Microsoft JhengHei", sans-serif'; g.fillText('給依依', w / 2, 238);
-    g.fillStyle = '#705b42'; g.font = '30px "PingFang TC", sans-serif'; g.fillText('願每一顆星，都為妳閃亮', w / 2, 324);
+    g.fillStyle = '#6e2636'; g.font = 'bold 64px "PingFang TC", "Microsoft JhengHei", sans-serif'; g.fillText(tr('給依依'), w / 2, 238);
+    g.fillStyle = '#705b42'; g.font = '30px "PingFang TC", sans-serif'; g.fillText(tr('願每一顆星，都為妳閃亮'), w / 2, 324);
     g.font = '22px Georgia, serif'; g.fillText('MERRY CHRISTMAS  ·  2026', w / 2, 401);
-  });
+  };
+  const cardTex = canvasTex(640, 480, drawCard);
+  registerTextTexture(cardTex, () => drawCard(cardTex.userData.ctx, 640, 480));
   const card = new THREE.Group(); card.position.set(3.61, top + 0.175, 0.22); card.rotation.set(0, -Math.PI / 2 + 0.18, 0); room.add(card);
   mesh(rbox(0.4, 0.3, 0.012, 0.009), M.cream, 0, 0, 0, card);
   mesh(new THREE.PlaneGeometry(0.394, 0.294), new THREE.MeshStandardMaterial({ map: cardTex, roughness: 0.85 }), 0, 0, 0.007, card, { cast: false });

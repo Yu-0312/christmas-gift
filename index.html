@@ -81,6 +81,9 @@ body.wire #stage{background:#000}
 .langs button{appearance:none;border:0;background:transparent;color:rgba(241,215,180,.7);font:500 14px/1 "Noto Sans SC","Noto Sans TC",system-ui,sans-serif;padding:10px 16px;min-height:36px;border-radius:999px;cursor:pointer;transition:background .2s,color .2s}
 .langs button.on{background:linear-gradient(180deg,#6b4426,#3a2414);color:#ffe2bd}
 .langs button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.topbar .toolbar-langs{margin:0;padding:2px;gap:2px;align-self:center;border-radius:10px}
+.topbar .toolbar-langs button{padding:8px 10px;min-height:34px;font-size:12px;border:0;border-radius:7px;background:transparent}
+.topbar .toolbar-langs button.on{background:linear-gradient(180deg,#6b4426,#3a2414);color:#ffe2bd}
 :root[lang=zh-TW] body,:root[lang=zh-TW] .topbar button,:root[lang=zh-TW] #start{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
 .tips{margin-top:18px;font-size:12px;color:rgba(241,215,180,.55);line-height:1.8}
 @media (max-width:1180px){.topbar kbd{display:none}}
@@ -121,7 +124,7 @@ body.hideui .planet-actions,body.demo .planet-actions,body.hideui #quest-marker,
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="c" tabindex="0"></canvas></div>
+<div id="stage"><canvas id="c" tabindex="0" aria-label="聖誕飛船與星球探索場景"></canvas></div>
 <div class="topbar" id="topbar" role="toolbar" aria-label="星際聖誕夜操作">
   <button id="b-gifts" title="拆開六個禮物，蹲下來看小夥伴">玩偶合照<kbd>B</kbd></button>
   <button id="b-out" title="穿过舷窗飞到舱外">舱外<kbd>V</kbd></button>
@@ -133,20 +136,20 @@ body.hideui .planet-actions,body.demo .planet-actions,body.hideui #quest-marker,
   <button id="b-d169" class="dir utility">橫式演示</button>
   <button class="utility" id="b-hide" title="隐藏全部 UI">隐藏<kbd>H</kbd></button>
   <button id="b-mute" title="声音" aria-label="開關音樂">🔊</button>
-  <button class="utility" id="b-lang" title="简体 / 繁體" data-notr>繁</button>
+  <div class="langs toolbar-langs" role="group" aria-label="語言"><button data-lang="zh-CN" data-notr aria-pressed="false">简体</button><button data-lang="zh-TW" data-notr aria-pressed="true">繁體</button></div>
   <button id="b-help" title="更多按键" aria-label="更多操作">選單</button>
 </div>
 <section class="planet-actions" id="planet-journal" aria-label="星間手記">
-  <p class="journal-eyebrow"><span>B · 612</span><span data-notr>星間手記</span></p>
+  <p class="journal-eyebrow"><span>B · 612</span><span>星間手記</span></p>
   <div aria-live="polite" aria-atomic="true">
-    <h2 id="quest-title" data-notr></h2>
-    <p id="quest-objective" data-notr></p>
-    <p id="quest-clue" data-notr></p>
-    <p id="quest-item" data-notr></p>
+    <h2 id="quest-title"></h2>
+    <p id="quest-objective"></p>
+    <p id="quest-clue"></p>
+    <p id="quest-item"></p>
   </div>
-  <div class="quest-controls"><button id="b-quest-focus" title="移動視角，看看手記裡提到的地方" data-notr></button><button class="secondary" id="b-rose-wide">星球全景</button></div>
-  <button id="b-quest-restart" hidden data-notr>重新探索</button>
-  <p class="journal-help" data-notr>拖動畫面環繞 · 點場景物件互動 · V 回船艙</p>
+  <div class="quest-controls"><button id="b-quest-focus" title="移動視角，看看手記裡提到的地方"></button><button class="secondary" id="b-rose-wide">星球全景</button></div>
+  <button id="b-quest-restart" hidden>重新探索</button>
+  <p class="journal-help">拖動畫面環繞 · 點場景物件互動 · V 回船艙</p>
 </section>
 <div id="quest-marker" hidden aria-hidden="true"></div>
 <div id="fps">— fps</div>
@@ -169,11 +172,11 @@ body.hideui .planet-actions,body.demo .planet-actions,body.hideui #quest-marker,
 <div id="flash"></div>
 <div id="fade"></div>
 <div id="forever" aria-live="polite"><span class="word">forever</span><span class="line"></span></div>
-<div id="rosemsg" aria-live="polite" aria-hidden="true"><span class="word">Of all the stars,</span><span class="word w2">I would still choose you.</span><span class="dedication" data-notr>給依依 · 在所有星星之中，我依然選擇你。</span></div>
+<div id="rosemsg" aria-live="polite" aria-hidden="true"><span class="word">Of all the stars,</span><span class="word w2">I would still choose you.</span><span class="dedication">給依依 · 在所有星星之中，我依然選擇你。</span></div>
 <div id="loader">
   <div class="card">
-    <div class="langs" role="group" aria-label="语言 / 語言"><button data-lang="zh-CN" data-notr>简体</button><button data-lang="zh-TW" data-notr>繁體</button></div>
-    <p class="gift-label" data-notr>給依依的聖誕禮物</p>
+    <div class="langs" role="group" aria-label="語言"><button data-lang="zh-CN" data-notr aria-pressed="false">简体</button><button data-lang="zh-TW" data-notr aria-pressed="true">繁體</button></div>
+    <p class="gift-label">給依依的聖誕禮物</p>
     <h1>陪你走到世界尽头</h1>
     <p class="sub">ARTEMIS · DEEP SPACE NOEL</p>
     <div class="bar"><div id="loadbar"></div></div>

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rnd, rr, srand, canvasTex } from './util.js';
 import { createPrince, createFox } from './story-characters.js';
+import { tr, registerTextTexture } from './i18n.js';
 
 // A small, handcrafted B-612. Local coordinates keep every prop attached to the
 // same lawn; the whole diorama can then tilt towards the ship as one object.
@@ -347,7 +348,9 @@ export function buildRosePlanet(scene) {
   const cloudTint=[0xffeee1,0xf3d7c9,0xead6df,0xffe4c9];
   for(let i=0;i<96;i++){const cluster=Math.floor(i/3),a=cluster/32*Math.PI*2+rr(-.055,.055),r=rr(6.1,7.35),s=rr(.46,.90);matrix.compose(new THREE.Vector3(Math.cos(a)*r,rr(-1.35,-.62),Math.sin(a)*r),quat.identity(),new THREE.Vector3(s*rr(1.2,1.6),s*rr(.65,.84),s));puffs.setMatrixAt(i,matrix);puffs.setColorAt(i,color.set(cloudTint[i%4]));}cloudRing.add(puffs);
 
-  const labelTex=canvasTex(512,192,(ctx,w,h)=>{ctx.fillStyle='#e6d2a7';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#a48453';ctx.lineWidth=6;ctx.strokeRect(12,12,w-24,h-24);ctx.textAlign='center';ctx.fillStyle='#5f5037';ctx.font='500 50px Georgia';ctx.fillText('B · 612',w/2,78);ctx.font='28px serif';ctx.fillText('依依的玫瑰星球',w/2,135);});
+  const drawLabel=(ctx,w,h)=>{ctx.fillStyle='#e6d2a7';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#a48453';ctx.lineWidth=6;ctx.strokeRect(12,12,w-24,h-24);ctx.textAlign='center';ctx.fillStyle='#5f5037';ctx.font='500 50px Georgia';ctx.fillText('B · 612',w/2,78);ctx.font='28px serif';ctx.fillText(tr('依依的玫瑰星球'),w/2,135);};
+  const labelTex=canvasTex(512,192,drawLabel);
+  registerTextTexture(labelTex,()=>drawLabel(labelTex.userData.ctx,512,192));
   const plaque=new THREE.Group();place(plaque,-.2,1.15,.03,.1);
   rod(plaque,mat.darkWood,[-.30,0,0],[-.30,.45,0],.025);rod(plaque,mat.darkWood,[.30,0,0],[.30,.45,0],.025);
   box(plaque,mat.darkWood,.96,.38,.065,0,.5,0);add(plaque,new THREE.PlaneGeometry(.91,.34),new THREE.MeshStandardMaterial({map:labelTex,roughness:.9,emissive:0x44351b,emissiveIntensity:.1}),0,.5,.035);

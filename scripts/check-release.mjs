@@ -96,6 +96,7 @@ async function verifyDist() {
 }
 
 async function main() {
+  for (const name of ['README.md', 'README.zh-CN.md', '先讀我.txt', '先读我.txt']) await file(resolve(root, name));
   for (const name of offlineFiles) checkOfflineHtml(name, (await file(resolve(root, name))).toString());
   const game = (await file(resolve(root, offlineFiles[0]))).toString();
   // Check exact public bytes as well as URL syntax; a truncated data URI is not

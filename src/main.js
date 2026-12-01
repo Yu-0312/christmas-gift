@@ -19,7 +19,7 @@ import { buildRosePlanet, ROSE } from './roseplanet.js';
 import { Player } from './player.js';
 import { unlockAudio, setMuted, audio, sfxWhoosh, sfxWire, sfxPop, sfxChimeArp, sfxSoft, sfxBalloonPop, sfxHiss } from './audio.js';
 import { Director } from './director.js';
-import { tr, setLang, initLang, i18n } from './i18n.js';
+import { tr, setLang, initLang, i18n, onLanguageChange } from './i18n.js';
 import { createQuestState, reduceQuest, questPage, questTargetLabel, questFeedback } from './quest.js';
 
 // The downloadable edition embeds these resources, so file:// needs no server.
@@ -27,12 +27,24 @@ const embeddedAssets = typeof __GIFT_ASSETS__ === 'undefined' ? null : __GIFT_AS
 const assetURL = (path) => embeddedAssets?.[path] || path;
 
 initLang();
-document.querySelectorAll('.langs [data-lang]').forEach((b) => b.addEventListener('click', () => { setLang(b.dataset.lang); b.blur(); }));
+document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => { setLang(b.dataset.lang); b.blur(); }));
+function renderLanguageControls() {
+  document.querySelectorAll('[data-lang]').forEach((button) => {
+    const selected = button.dataset.lang === i18n.lang;
+    button.classList.toggle('on', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+}
+renderLanguageControls();
+onLanguageChange(renderLanguageControls);
 
 const stage = document.getElementById('stage');
 const canvas = document.getElementById('c');
 const loadBar = document.getElementById('loadbar');
-const setLoad = (p, msg) => { loadBar.style.width = `${Math.round(p * 100)}%`; if (msg) document.getElementById('loadmsg').textContent = tr(msg); };
+let loadMessage = '加载中…';
+const renderLoadMessage = () => { document.getElementById('loadmsg').textContent = tr(loadMessage); };
+const setLoad = (p, msg) => { loadBar.style.width = `${Math.round(p * 100)}%`; if (msg) { loadMessage = msg; renderLoadMessage(); } };
+onLanguageChange(renderLoadMessage);
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 const app = { state };
@@ -392,7 +404,7 @@ async function init() {
   let questState = createQuestState();
   let questVisualStage = null;
   function renderQuest() {
-    const page = questPage(questState);
+    const page = questPage(questState, tr);
     questTitle.textContent = page.title;
     questObjective.textContent = page.objective;
     questClue.textContent = page.clue;
@@ -484,7 +496,7 @@ async function init() {
     if (markerPosition.z < -1 || markerPosition.z > 1 || Math.abs(markerPosition.x) > 0.9 || Math.abs(markerPosition.y) > 0.86) { questMarker.hidden = true; return; }
     const rect = canvas.getBoundingClientRect();
     questMarker.hidden = false;
-    questMarker.textContent = page.marker;
+    questMarker.textContent = tr(page.marker);
     questMarker.style.left = `${rect.left + (markerPosition.x + 1) * rect.width / 2}px`;
     questMarker.style.top = `${rect.top + (1 - markerPosition.y) * rect.height / 2 - 18}px`;
   }
@@ -743,9 +755,26 @@ async function init() {
   bind('b-d916', () => app.director.play('9:16'));
   bind('b-d169', () => app.director.play('16:9'));
   bind('b-hide', () => document.body.classList.toggle('hideui'));
-  bind('b-mute', (e) => { setMuted(!audio.muted); document.getElementById('b-mute').textContent = audio.muted ? '🔇' : '🔊'; });
+  function renderAudioControl() {
+    const button = document.getElementById('b-mute');
+    button.textContent = audio.muted ? '🔇' : '🔊';
+    button.title = tr(audio.muted ? '開啟聲音' : '關閉聲音');
+    button.setAttribute('aria-label', tr('聲音'));
+    button.setAttribute('aria-pressed', String(!audio.muted));
+  }
+  renderAudioControl();
+  bind('b-mute', () => { setMuted(!audio.muted); renderAudioControl(); });
   bind('b-help', () => document.body.classList.toggle('showhelp'));
-  bind('b-lang', () => setLang(i18n.lang === 'zh-TW' ? 'zh-CN' : 'zh-TW'));
+  onLanguageChange(() => {
+    renderQuest();
+    updateQuestMarker();
+    renderAudioControl();
+    // Hover text is regenerated from the current hit on the next frame. Clear
+    // the old label immediately, including when a camera move pauses picking.
+    hintEl.textContent = '';
+    hintEl.classList.remove('show');
+    canvas.style.cursor = '';
+  });
   document.querySelectorAll('button').forEach((b) => b.addEventListener('mouseup', () => b.blur()));
 
   app.director = new Director(app);
@@ -905,5 +934,6 @@ function buildBalloons(scene, fx) {
 
 init().catch((e) => {
   console.error(e);
-  document.getElementById('loadmsg').textContent = '初始化失败：' + (e && e.message ? e.message : e);
+  loadMessage = '初始化失败：' + (e && e.message ? e.message : e);
+  renderLoadMessage();
 });
