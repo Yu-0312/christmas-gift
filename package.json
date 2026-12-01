@@ -1,0 +1,28 @@
+{
+  "name": "artemis-noel",
+  "version": "1.1.0",
+  "description": "給依依的聖誕禮物：可以離線遊玩的星際聖誕夜",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/build-offline.mjs",
+    "preview": "vite preview",
+    "test": "node --test tests/quest.test.mjs",
+    "build:offline": "node scripts/build-offline.mjs",
+    "check:release": "node scripts/check-release.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@sparkjsdev/spark": "^2.4.0",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  }
+}

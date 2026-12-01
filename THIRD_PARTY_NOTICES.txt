@@ -1,0 +1,21 @@
+Bundled third-party components
+
+three.js 0.180.0
+Copyright © 2010-2025 three.js authors
+MIT License. Full text: licenses/three-LICENSE.txt
+Copied from node_modules/three/LICENSE.
+
+Spark (@sparkjsdev/spark) 2.4.0
+Copyright © 2025 WORLD LABS TECHNOLOGIES, INC.
+MIT License. Full text: licenses/spark-LICENSE.txt
+Copied from node_modules/@sparkjsdev/spark/LICENSE.
+
+Great Vibes font
+Copyright 2015 The Great Vibes Pro Project Authors
+https://github.com/googlefonts/great-vibes
+SIL Open Font License 1.1. Full text: licenses/GreatVibes-OFL.txt
+Copied from public/fonts/OFL.txt; the original remains beside the font.
+
+These notices apply to the components listed above. They do not assign or
+infer a license for the original application, character designs, or other
+artwork and input assets.

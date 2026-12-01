@@ -1,0 +1,5 @@
+{
+  "_readme": "目前六隻玩偶均為完整程序化模型。可選：models 使用禮盒索引 0–5 指定自備 GLB，例如 {\"1\":\"models/toy1.glb\"}。splat 僅供開發者將 GIFT_DEFS 的 toy 改為 splat 後使用。",
+  "splat": null,
+  "models": {}
+}
