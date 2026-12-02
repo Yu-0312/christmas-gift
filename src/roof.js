@@ -3,8 +3,9 @@ import { Batcher } from './batch.js';
 import { DOME, HULL } from './ship.js';
 import { buildBoy } from './boy.js';
 import { M, candyCane } from './cabin.js';
+import { buildWinterPlanting, buildWinterFir } from './roof-botany.js';
 import {
-  rnd, rr, srand, canvasTex, noiseSpeckle, rbox, mesh, makeInteractive, addBoxCollider, addCircleCollider,
+  srand, canvasTex, noiseSpeckle, rbox, mesh, makeInteractive, addBoxCollider, addCircleCollider,
   collisionLevel, starShape, starFlareTexture, textTexture, knitTexture,
 } from './util.js';
 import { sfxBell, sfxSoft } from './audio.js';
@@ -49,82 +50,73 @@ export function buildRoof(scene, fx) {
   B.add(new THREE.BoxGeometry(DOME.len, 0.06, 0.08), M.copperDark, [cx, FY + 0.03, cz + R - 0.12]);
 
   // ---- raised planter beds along both sides ----
-  const soilMat = new THREE.MeshStandardMaterial({ color: 0x2a1a10, roughness: 1 });
-  const leafGeo = new THREE.SphereGeometry(0.06, 7, 5); leafGeo.scale(1, 0.3, 0.55);
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
-  const leaves = new THREE.InstancedMesh(leafGeo, leafMat, 2600); leaves.castShadow = false;
-  const fruitMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 });
-  const fruit = new THREE.InstancedMesh(new THREE.SphereGeometry(0.03, 10, 8), fruitMat, 260);
-  const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
-  let nl = 0, nf = 0;
-  const greens = [0x2f5a2a, 0x3f6e33, 0x264a22, 0x4d7a3a];
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x30271e, roughness: 1 });
+  const mtx = new THREE.Matrix4(), col = new THREE.Color();
   const beds = [];
   for (const side of [-1, 1]) {
     for (const [x0, x1] of [[-6.8, -2.6], [-1.4, 2.2], [3.8, 8.0]]) {
       const bx = cx + (x0 + x1) / 2, bw = x1 - x0, bz = cz + side * (R - 0.75);
-      beds.push([bx, bz, bw]);
-      B.add(rbox(bw, 0.5, 0.75, 0.05), M.walnut, [bx, FY + 0.25, bz]);
-      B.add(new THREE.BoxGeometry(bw - 0.1, 0.03, 0.65), soilMat, [bx, FY + 0.512, bz]);
-      B.add(new THREE.BoxGeometry(bw, 0.03, 0.03), M.amberSoft, [bx, FY + 0.08, bz - side * 0.39], [0, 0, 0], [1, 1, 1], { cast: false });
-      // plants: bushes of leaves, some with little tomatoes / berries
-      const clumps = Math.floor(bw * 2.2);
-      for (let k = 0; k < clumps; k++) {
-        const px = bx - bw / 2 + 0.25 + (k + 0.5) * ((bw - 0.5) / clumps), pz = bz + rr(-0.15, 0.15);
-        const hgt = rr(0.25, 0.75), n = Math.floor(rr(30, 55));
-        const base = greens[Math.floor(rnd() * greens.length)];
-        for (let i = 0; i < n && nl < leaves.count; i++) {
-          const t = Math.pow(rnd(), 0.7), a = rnd() * Math.PI * 2, rad = (1 - t * 0.6) * 0.2 * rnd();
-          e.set(rr(-0.8, 0.8), a, rr(-0.8, 0.8)); q.setFromEuler(e);
-          const sc = rr(0.8, 1.5);
-          mtx.compose(new THREE.Vector3(px + Math.cos(a) * rad, FY + 0.5 + t * hgt, pz + Math.sin(a) * rad), q, new THREE.Vector3(sc, sc, sc));
-          leaves.setMatrixAt(nl, mtx); leaves.setColorAt(nl, col.set(base).offsetHSL(0, 0, rr(-0.05, 0.06))); nl++;
-        }
-        if (rnd() < 0.45) for (let i = 0; i < 6 && nf < fruit.count; i++) {
-          const a = rnd() * 6.28, rad = rr(0.08, 0.2);
-          mtx.makeTranslation(px + Math.cos(a) * rad, FY + 0.55 + rnd() * hgt * 0.8, pz + Math.sin(a) * rad);
-          fruit.setMatrixAt(nf, mtx); fruit.setColorAt(nf, col.set(rnd() < 0.7 ? 0xc0281e : 0xe8a23a)); nf++;
+      beds.push({ x: bx, z: bz, width: bw, side, soilY: FY + .49 });
+      // Separate timber walls, recessed soil, brass lips and grounded feet.
+      B.add(rbox(bw - .08, .08, .66, .018), M.walnut, [bx, FY + .12, bz]);
+      for (const dz of [-.345, .345]) {
+        B.add(rbox(bw, .39, .06, .016), M.walnut, [bx, FY + .315, bz + dz]);
+        B.add(rbox(bw + .015, .026, .075, .008), M.copper, [bx, FY + .514, bz + dz]);
+        B.add(new THREE.BoxGeometry(bw - .08, .012, .005), M.copperDark, [bx, FY + .30, bz + dz + Math.sign(dz) * .032]);
+      }
+      for (const dx of [-bw / 2 + .035, bw / 2 - .035]) {
+        B.add(rbox(.07, .39, .64, .012), M.walnut, [bx + dx, FY + .315, bz]);
+        B.add(rbox(.08, .026, .74, .008), M.copper, [bx + dx, FY + .514, bz]);
+        for (const dz of [-.29, .29]) {
+          B.add(rbox(.07, .12, .07, .01), M.copperDark, [bx + dx, FY + .06, bz + dz]);
+          B.add(new THREE.SphereGeometry(.012, 8, 6), M.copper, [bx + dx, FY + .43, bz + Math.sign(dz) * .378], [0, 0, 0], [1, 1, .35]);
         }
       }
+      B.add(new THREE.BoxGeometry(bw - .14, .06, .63), soilMat, [bx, FY + .46, bz]);
+      B.add(new THREE.BoxGeometry(bw, 0.03, 0.03), M.amberSoft, [bx, FY + 0.08, bz - side * 0.39], [0, 0, 0], [1, 1, 1], { cast: false });
       collisionLevel.current = 1;
       addBoxCollider(bx - bw / 2, bz - 0.4, bx + bw / 2, bz + 0.4, 'bed-planter');
       collisionLevel.current = 0;
     }
   }
-  leaves.count = nl; fruit.count = nf;
-  g.add(leaves, fruit);
+  buildWinterPlanting(g, beds, { soil: soilMat, metal: M.copper });
 
   // ---- centre tree (instanced needles, warm bulbs, star) ----
-  const tree = new THREE.Group(); tree.position.set(cx + 1.2, FY, cz); g.add(tree);
+  const tree = new THREE.Group(); tree.name = 'roof-christmas-tree'; tree.position.set(cx + 1.2, FY, cz); g.add(tree);
   const TH = 2.55, TR = 0.95;
   B.add(new THREE.CylinderGeometry(0.62, 0.7, 0.32, 32), M.walnut, [cx + 1.2, FY + 0.16, cz]);
   B.add(new THREE.CylinderGeometry(0.6, 0.6, 0.02, 32), soilMat, [cx + 1.2, FY + 0.33, cz]);
-  mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.2, 8), new THREE.MeshStandardMaterial({ color: 0x3b2614 }), 0, 0.9, 0, tree);
-  const needleGeo = new THREE.ConeGeometry(0.032, 0.22, 5); needleGeo.translate(0, 0.11, 0);
-  const needles = new THREE.InstancedMesh(needleGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }), 3600);
-  const up = new THREE.Vector3(0, 1, 0), cA = new THREE.Color(0x173d1f), cB = new THREE.Color(0x356a30);
-  const rAt = (h) => TR * Math.pow(1 - h / TH, 0.95);
-  for (let i = 0; i < 3600; i++) {
-    const h = 0.35 + Math.pow(rnd(), 0.8) * (TH - 0.35) * 0.97;
-    const local = ((h * 3.4) % 1);
-    const r = rAt(h) * (0.55 + 0.45 * local) * rr(0.8, 1.05), a = rnd() * 6.283;
-    const dir = new THREE.Vector3(Math.cos(a), -0.35 - local * 0.4, Math.sin(a)).normalize();
-    q.setFromUnitVectors(up, dir);
-    mtx.compose(new THREE.Vector3(Math.cos(a) * r * 0.55, h, Math.sin(a) * r * 0.55), q, new THREE.Vector3(1, 0.6 + r, 1));
-    needles.setMatrixAt(i, mtx); needles.setColorAt(i, col.copy(cA).lerp(cB, rnd()));
+  for (const h of [.055, .285]) B.add(new THREE.TorusGeometry(h < .1 ? .684 : .636, .014, 6, 40), M.copper, [cx + 1.2, FY + h, cz], [Math.PI / 2, 0, 0]);
+  const fir = buildWinterFir(tree, { height: TH, radius: TR });
+  const garlandPoints = [];
+  for (let i = 0; i <= 360; i++) {
+    const t = i / 360, h = .64 + t * 1.78, a = t * Math.PI * 2 * 5;
+    const r = fir.surfaceRadius(h, a) + .014;
+    garlandPoints.push(new THREE.Vector3(Math.cos(a) * r, h, Math.sin(a) * r));
   }
-  needles.castShadow = false; tree.add(needles);
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), 240);
-  for (let i = 0; i < 240; i++) {
-    const t = i / 240, h = 0.45 + t * (TH - 0.5), a = t * Math.PI * 2 * 8, r = rAt(h) * rr(0.88, 1);
-    mtx.makeTranslation(Math.cos(a) * r, h, Math.sin(a) * r); bulbs.setMatrixAt(i, mtx);
-    bulbs.setColorAt(i, col.setRGB(1, 0.66, 0.3).multiplyScalar(1.4 + rnd() * 0.5));
+  const cable = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(garlandPoints), 360, .004, 5, false), new THREE.MeshStandardMaterial({ color: 0x354b39, roughness: .7 }), 0, 0, 0, tree, { cast: false });
+  cable.name = 'roof-tree-light-cable';
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), 144);
+  bulbs.name = 'roof-tree-lights';
+  for (let i = 0; i < bulbs.count; i++) {
+    const p = garlandPoints[Math.round(i / (bulbs.count - 1) * 360)];
+    mtx.makeTranslation(p.x, p.y, p.z); bulbs.setMatrixAt(i, mtx);
+    bulbs.setColorAt(i, col.setRGB(1, .78, .49).multiplyScalar(1.12 + (i % 3) * .10));
   }
   tree.add(bulbs);
-  const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.042, 16, 12), new THREE.MeshStandardMaterial({ roughness: 0.15, metalness: 0.7 }), 46);
+  const ornamentTips = fir.tips.filter((tip, i) => tip.tier < 5 && i % 2 === 0);
+  const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.042, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .28, metalness: .52 }), ornamentTips.length);
+  balls.name = 'roof-tree-ornaments';
   const bc = [0x9e1b1f, 0xc9a24a, 0xe8dcc4, 0x2e5a4a];
-  for (let i = 0; i < 46; i++) { const h = rr(0.5, TH - 0.4), a = rnd() * 6.28, r = rAt(h) * 0.92; mtx.makeTranslation(Math.cos(a) * r, h - 0.04, Math.sin(a) * r); balls.setMatrixAt(i, mtx); balls.setColorAt(i, col.set(bc[i % 4])); }
+  const ornaments = new Batcher();
+  ornamentTips.forEach(({ point }, i) => {
+    mtx.makeTranslation(point.x, point.y - .082, point.z); balls.setMatrixAt(i, mtx); balls.setColorAt(i, col.set(bc[i % 4]));
+    ornaments.add(new THREE.CylinderGeometry(.0015, .0015, .040, 4), M.copper, [point.x, point.y - .020, point.z]);
+    ornaments.add(new THREE.CylinderGeometry(.012, .013, .010, 8), M.copper, [point.x, point.y - .040, point.z]);
+  });
   tree.add(balls);
-  for (let i = 0; i < 6; i++) { const h = rr(0.6, 2.0), a = rnd() * 6.28, r = rAt(h) * 0.95; const cc = candyCane(0.12); cc.position.set(Math.cos(a) * r, h - 0.08, Math.sin(a) * r); cc.rotation.y = -a + Math.PI / 2; tree.add(cc); }
+  ornaments.build(tree, 'roof-tree-ornament-hooks');
+  for (let i = 0; i < 6; i++) { const { point, angle } = fir.tips[3 + i * 7]; const cc = candyCane(0.12); cc.position.copy(point).add(new THREE.Vector3(0, -.10, 0)); cc.rotation.y = -angle + Math.PI / 2; tree.add(cc); }
   const starGeo = new THREE.ExtrudeGeometry(starShape(0.13, 0.055), { depth: 0.035, bevelEnabled: true, bevelSize: 0.01, bevelThickness: 0.01, bevelSegments: 2 }); starGeo.center();
   const star = mesh(starGeo, new THREE.MeshStandardMaterial({ color: 0xffd27a, emissive: 0xffb040, emissiveIntensity: 2.0, metalness: 0.6, roughness: 0.3 }), 0, TH + 0.08, 0, tree, { cast: false });
   const starGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: starFlareTexture(), color: 0xffd090, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.8 }));
@@ -156,12 +148,22 @@ export function buildRoof(scene, fx) {
   g.add(rb);
 
   // ---- benches, lanterns, telescope, sign, lift hatch ----
-  for (const [bx, rot] of [[cx - 3.2, 0], [cx + 5.2, 0]]) {
+  for (const bx of [cx - 3.2, cx + 5.2]) {
     for (const side of [-1, 1]) {
       const bz = cz + side * 1.35;
-      B.add(rbox(1.3, 0.06, 0.4, 0.02), M.walnutLight, [bx, FY + 0.45, bz]);
-      B.add(rbox(1.3, 0.35, 0.05, 0.02), M.walnutLight, [bx, FY + 0.68, bz + side * 0.2], [side * -0.15, 0, 0]);
-      for (const lx of [-0.55, 0.55]) B.add(new THREE.BoxGeometry(0.05, 0.42, 0.35), M.copperDark, [bx + lx, FY + 0.21, bz]);
+      // Keep the original .48 seat surface and footprint for the seated scene.
+      for (let slat = 0; slat < 4; slat++) B.add(rbox(1.3, .06, .092, .012), M.walnutLight, [bx, FY + .45, bz - .151 + slat * .101]);
+      for (let slat = 0; slat < 3; slat++) {
+        const y = .57 + slat * .112;
+        B.add(rbox(1.3, .095, .045, .011), M.walnutLight, [bx, FY + y, bz + side * (.205 + (y - .48) * .12)], [-side * .12, 0, 0]);
+      }
+      for (const lx of [-.55, .55]) {
+        B.add(rbox(.045, .40, .32, .016), M.copperDark, [bx + lx, FY + .22, bz]);
+        B.add(rbox(.065, .032, .36, .012), M.copperDark, [bx + lx, FY + .025, bz]);
+        B.add(rbox(.035, .49, .035, .009), M.copperDark, [bx + lx, FY + .59, bz + side * .22], [-side * .12, 0, 0]);
+        for (const z of [-.15, .15]) B.add(new THREE.SphereGeometry(.009, 8, 6), M.copper, [bx + lx, FY + .482, bz + z], [0, 0, 0], [1, .3, 1]);
+      }
+      B.add(rbox(1.08, .04, .035, .008), M.copperDark, [bx, FY + .19, bz + side * .11]);
       collisionLevel.current = 1; addBoxCollider(bx - 0.65, bz - 0.22, bx + 0.65, bz + 0.22, 'bench'); collisionLevel.current = 0;
     }
     // knit cushion
@@ -173,6 +175,12 @@ export function buildRoof(scene, fx) {
     B.add(new THREE.CylinderGeometry(0.11, 0.13, 0.04, 16), M.copperDark, [lx, FY + 0.02, lz]);
     B.add(new THREE.CylinderGeometry(0.09, 0.09, 0.26, 16), lanternGlass, [lx, FY + 0.17, lz], [0, 0, 0], [1, 1, 1], { cast: false });
     B.add(new THREE.ConeGeometry(0.13, 0.1, 16), M.copperDark, [lx, FY + 0.35, lz]);
+    for (let bar = 0; bar < 4; bar++) {
+      const a = bar * Math.PI / 2 + Math.PI / 4;
+      B.add(new THREE.CylinderGeometry(.009, .009, .28, 6), M.copperDark, [lx + Math.cos(a) * .091, FY + .18, lz + Math.sin(a) * .091]);
+    }
+    B.add(new THREE.TorusGeometry(.092, .008, 6, 20), M.copper, [lx, FY + .30, lz], [Math.PI / 2, 0, 0]);
+    B.add(new THREE.TorusGeometry(.052, .008, 6, 20, Math.PI), M.copperDark, [lx, FY + .395, lz]);
     lanterns.push([lx, lz]);
   }
   // greenhouse sign on the end arch
@@ -196,8 +204,8 @@ export function buildRoof(scene, fx) {
   B.build(g, 'roof-static');
 
   // ---- warm light islands for the greenhouse ----
-  for (const [lx, ly, lz, inten] of [[cx + 1.2, FY + 1.4, cz, 9], [cx - 6.2, FY + 2.0, cz, 8], [cx + 7.5, FY + 2.0, cz, 8], [cx - 2.0, FY + 2.2, cz, 5]]) {
-    const l = new THREE.PointLight(0xffa95a, inten, 9, 2); l.position.set(lx, ly, lz); g.add(l);
+  for (const [lx, ly, lz, inten] of [[cx + 1.2, FY + 1.4, cz, 7], [cx - 6.2, FY + 2.0, cz, 7], [cx + 7.5, FY + 2.0, cz, 7], [cx - 2.0, FY + 2.2, cz, 5]]) {
+    const l = new THREE.PointLight(0xffebcf, inten, 9, 2); l.position.set(lx, ly, lz); g.add(l);
   }
 
   // ================= hull-top deck outside the greenhouse =================
@@ -284,7 +292,7 @@ export function buildRoof(scene, fx) {
   boy.root.position.set(benchX - 0.3, FY + 0.48, benchZ - 0.04);
   boy.root.rotation.y = Math.PI; // facing -z: across the aisle, out through the glass toward Earth
   g.add(boy.root);
-  const seat = { pos: new THREE.Vector3(benchX + 0.34, FY + 0.48 + 0.74, benchZ - 0.02), yaw: 0.12, pitch: 0.1 };
+  const seat = { pos: new THREE.Vector3(benchX + 0.58, FY + 0.48 + 0.74, benchZ - 0.02), yaw: 1.1, pitch: 0.1 };
   makeInteractive(boy.hit, '点击 · 坐到他身边', () => window.__app?.sitBeside(seat), { priority: 2 });
 
   // ================= colliders for the rooftop level =================

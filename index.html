@@ -42,15 +42,22 @@ body.locked #cross{opacity:1}
 #flash.go{animation:flash .35s ease-out}
 #fade{position:fixed;inset:0;background:#050302;opacity:0;pointer-events:none;z-index:36;transition:opacity .6s ease}
 #fade.on{opacity:1}
-#forever{position:fixed;left:50%;top:22%;transform:translate(-50%,0);z-index:34;pointer-events:none;text-align:center;opacity:0}
-#forever .word{display:inline-block;font:400 clamp(64px,11vw,148px)/1 "Great Vibes","Snell Roundhand","Segoe Script",cursive;color:#ffe6c4;letter-spacing:.01em;padding:0 .25em;
-  text-shadow:0 0 18px rgba(255,190,120,.65),0 0 46px rgba(255,150,90,.35),0 2px 0 rgba(120,60,20,.35);
-  clip-path:inset(0 100% 0 0);-webkit-clip-path:inset(0 100% 0 0)}
-#forever .line{display:block;height:1px;width:0;margin:6px auto 0;background:linear-gradient(90deg,rgba(255,210,150,0),rgba(255,210,150,.9),rgba(255,210,150,0))}
-#forever.show{opacity:1;transition:opacity .6s}
-#forever.show .word{animation:write 2.6s cubic-bezier(.45,.05,.25,1) .25s forwards,breathe 4.5s ease-in-out 3s infinite}
-#forever.show .line{animation:underline 1.6s ease-out 2.2s forwards}
-#forever.out{opacity:0;transition:opacity .9s}
+#forever{position:fixed;right:clamp(24px,5vw,86px);bottom:clamp(98px,15vh,180px);width:min(310px,42vw);z-index:34;pointer-events:none;color:#fff0db;opacity:0;visibility:hidden;transform:translateY(9px);text-align:left;padding:25px 25px 23px 28px;border-left:1px solid rgba(231,193,130,.5);background:linear-gradient(100deg,rgba(22,17,15,.62),rgba(22,17,15,.15) 84%,transparent);transition:opacity .8s,transform 1.3s,visibility .8s}
+#forever .letter-overline{display:flex;align-items:center;gap:10px;margin:0 0 16px;font-size:12px;letter-spacing:.14em;color:#e8c79c}
+#forever .letter-overline svg{width:23px;height:23px;flex:none;color:#eed5a8}
+#forever .word{display:block;font:400 clamp(58px,6.8vw,94px)/1.05 "Great Vibes","Snell Roundhand","Segoe Script",cursive;color:#ffe6c4;letter-spacing:.01em;text-shadow:0 2px 18px rgba(255,190,120,.24);clip-path:inset(0 100% 0 0);-webkit-clip-path:inset(0 100% 0 0)}
+#forever .letter-copy{margin:19px 0 0;font:400 16px/2.05 "Noto Serif TC","Songti TC",serif;letter-spacing:.08em;text-wrap:pretty;opacity:0;transform:translateY(6px)}
+#forever .letter-sign{display:flex;align-items:center;gap:10px;margin:20px 0 0;font-size:12px;letter-spacing:.12em;color:#dcbf9b;opacity:0}
+#forever .letter-sign::before{content:"";width:24px;height:1px;background:#c8a772}
+#forever .letter-number{display:block;margin-top:17px;font:9px/1.5 ui-monospace,monospace;letter-spacing:.2em;color:#bfa98d}
+#forever.show{opacity:1;visibility:visible;transform:none}
+#forever.show .word{animation:write 2.6s cubic-bezier(.45,.05,.25,1) .5s forwards}
+#forever.show .letter-copy{animation:letter-in 1.5s ease 2.2s forwards}
+#forever.show .letter-sign{animation:letter-in 1.3s ease 3.8s forwards}
+#forever.out{opacity:0;visibility:hidden;transform:translateY(6px)}
+@keyframes letter-in{to{opacity:1;transform:none}}
+@media(max-width:700px){#forever{right:20px;bottom:104px;width:260px;max-width:44vw;padding:17px 14px 18px 18px}#forever .word{font-size:64px}#forever .letter-overline{font-size:11px;letter-spacing:.06em}#forever .letter-copy{font-size:14px;margin-top:12px}#forever .letter-sign{font-size:12px;margin-top:14px}#forever .letter-number{font-size:8px;margin-top:13px}}
+@media(max-height:580px){#forever{bottom:80px;padding-top:12px;padding-bottom:12px}#forever .word{font-size:58px}#forever .letter-overline{margin-bottom:8px}#forever .letter-copy{margin-top:8px}#forever .letter-number{display:none}}
 @keyframes write{to{clip-path:inset(0 0 0 0);-webkit-clip-path:inset(0 0 0 0)}}
 @keyframes underline{to{width:min(520px,60vw)}}
 @keyframes breathe{0%,100%{text-shadow:0 0 18px rgba(255,190,120,.65),0 0 46px rgba(255,150,90,.35)}50%{text-shadow:0 0 26px rgba(255,200,140,.85),0 0 70px rgba(255,160,100,.5)}}
@@ -61,7 +68,7 @@ body.locked #cross{opacity:1}
 #rosemsg.show .w2{animation-delay:2.4s}
 #rosemsg.out{opacity:0;transition:opacity .9s}
 @media (prefers-reduced-motion:reduce){#rosemsg.show .word{animation:none;clip-path:none;-webkit-clip-path:none}}
-@media (prefers-reduced-motion:reduce){#forever.show .word{animation:none;clip-path:none;-webkit-clip-path:none}#forever.show .line{animation:none;width:min(520px,60vw)}}
+@media (prefers-reduced-motion:reduce){#forever{transition:none;transform:none}#forever.show .word{animation:none;clip-path:none;-webkit-clip-path:none}#forever.show .letter-copy,#forever.show .letter-sign{animation:none;opacity:1;transform:none}}
 @keyframes flash{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
 body.hideui .topbar,body.hideui .legend,body.hideui #fps,body.hideui #hint,body.hideui #toast{opacity:0!important;pointer-events:none}
 body.wire #stage{background:#000}
@@ -152,7 +159,13 @@ body.at-rose.journal-open .planet-actions{display:block}.planet-actions[hidden]{
 <div id="toast"></div>
 <div id="flash"></div>
 <div id="fade"></div>
-<div id="forever" aria-live="polite"><span class="word">forever</span><span class="line"></span></div>
+<aside id="forever" aria-live="polite" aria-hidden="true">
+  <p class="letter-overline"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 2 18.7 12.9 30 16 18.7 19.1 16 30 13.3 19.1 2 16 13.3 12.9Z" stroke="currentColor" stroke-width=".75"/><circle cx="16" cy="16" r="2" fill="currentColor"/></svg><span>給依依的一封星光信</span></p>
+  <span class="word" lang="en">forever</span>
+  <p class="letter-copy">宇宙很大，<br>我最喜歡的風景，<br>是妳坐在我身旁。</p>
+  <p class="letter-sign">聖誕快樂，我的依依。</p>
+  <span class="letter-number" lang="en">OUR LITTLE CHRISTMAS UNIVERSE</span>
+</aside>
 <div id="rosemsg" aria-live="polite" aria-hidden="true"><span class="word">Of all the stars,</span><span class="word w2">I would still choose you.</span><span class="dedication">給依依 · 在所有星星之中，我依然選擇你。</span></div>
 <div id="loader">
   <div class="card">

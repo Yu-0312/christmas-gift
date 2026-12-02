@@ -15,6 +15,7 @@ import { createFX } from './fx.js';
 import { buildGifts, gifts, openGift, resetGifts, updateGifts, setToyPointMode } from './gifts.js';
 import { buildShip, SHIP, DOME } from './ship.js';
 import { buildRoof, ROOF } from './roof.js';
+import { createForeverMoment } from './forever.js';
 import { buildRosePlanet, ROSE } from './roseplanet.js';
 import { Player } from './player.js';
 import { unlockAudio, setMuted, audio, sfxWhoosh, sfxWire, sfxPop, sfxChimeArp, sfxSoft, sfxBalloonPop, sfxHiss, sfxStep } from './audio.js';
@@ -229,6 +230,7 @@ async function init() {
   const SPACE_LABEL = { roof: '點擊 · 降落到頂樓溫室', window: '點擊 · 穿過舷窗回到生活艙', planet: '點擊 · 前往那顆小小的星球' };
   function doClick(ndc) {
     if (app.dialogueOpen) return;
+    if (app.seated) { app.standUp(); return; }
     if (state.outside && !app.transition) {
       const k = pickSpace(ndc);
       if (k === 'roof') app.flyToRoof();
@@ -576,17 +578,23 @@ async function init() {
 
   // ---------------- sit beside the boy: "forever" ----------------
   const foreverEl = document.getElementById('forever');
+  const foreverMoment = createForeverMoment({
+    scene,
+    anchor: roof.seat.pos.clone().add(new THREE.Vector3(.12, .24, -1.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), roof.seat.yaw)),
+    yaw: roof.seat.yaw,
+  });
   app.seated = false;
   app.sitBeside = (seat) => {
     if (app.seated || app.transition) return;
     app.seated = true;
+    player.vel.set(0, 0, 0);
     app.seatReturn = { pos: player.pos.clone(), yaw: player.yaw, pitch: player.pitch };
     const start = camera.position.clone(), q0 = camera.quaternion.clone();
     const qEnd = new THREE.Quaternion().setFromEuler(new THREE.Euler(seat.pitch, seat.yaw, 0, 'YXZ'));
     roof.boy.attention = 1;
     sfxSoft();
     app.transition = {
-      t: 0, dur: 1.6, update(u) {
+      kind: 'seat', t: 0, dur: 1.6, update(u) {
         const e = easeInOut(u);
         camera.position.lerpVectors(start, seat.pos, e);
         camera.position.y += Math.sin(e * Math.PI) * 0.08;
@@ -595,19 +603,25 @@ async function init() {
       done() {
         player.seat = seat.pos.clone(); player.setLook(seat.yaw, seat.pitch);
         foreverEl.classList.remove('out'); foreverEl.classList.add('show');
-        const p = seat.pos.clone().add(new THREE.Vector3(-0.32, 0.15, -0.35));
-        fx.sparkles(p, 14, 0.8);
-        setTimeout(() => app.seated && fx.hearts(p.clone().add(new THREE.Vector3(0, 0.1, 0)), 7, { mini: true, stagger: 1.2 }), 600);
+        foreverEl.setAttribute('aria-hidden', 'false');
+        foreverMoment.enter();
         sfxChimeArp(784, 0.06);
       },
     };
   };
   app.standUp = () => {
-    if (!app.seated || app.transition) return;
+    if (!app.seated || (app.transition && app.transition.kind !== 'seat')) return;
+    const interrupted = app.transition?.kind === 'seat';
+    if (interrupted) app.transition = null;
     app.seated = false; player.seat = null; roof.boy.attention = 0;
     foreverEl.classList.remove('show'); foreverEl.classList.add('out');
+    foreverEl.setAttribute('aria-hidden', 'true');
+    foreverMoment.exit();
     const back = app.seatReturn;
-    if (back) { player.pos.copy(back.pos); }
+    if (back) {
+      player.pos.copy(back.pos);
+      if (interrupted) player.setLook(back.yaw, back.pitch);
+    }
     player.update(0.016);
   };
 
@@ -779,7 +793,7 @@ async function init() {
       if (a.every) { a.acc += dt; if (a.acc < a.every) continue; a.acc = 0; }
       a.fn(t, dt);
     }
-    tree.update(t, dt); bed.update(t, dt); ship.update(t); roof.update(t, dt, camera.position); rosePlanet.update(t, dt); updateHeld(t);
+    tree.update(t, dt); bed.update(t, dt); ship.update(t); roof.update(t, dt, camera.position); foreverMoment.update(dt); rosePlanet.update(t, dt); updateHeld(t);
     fx.update(dt, t); updateGifts(dt, t); balloons.update(dt, t);
     earth.userData.uniforms.uTime.value = t;
     earth.userData.uniforms.uCloudShift.value = (earth.userData.uniforms.uCloudShift.value + dt * 0.0006) % 1;

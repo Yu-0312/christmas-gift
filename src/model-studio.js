@@ -23,7 +23,7 @@ const key=new THREE.DirectionalLight(0xfff7eb,2.3);key.position.set(-2,3,4);key.
 const fill=new THREE.DirectionalLight(0xf0f4ff,.65);fill.position.set(3,1,1);scene.add(fill);
 const rim=new THREE.DirectionalLight(0xffffff,1.8);rim.position.set(0,3,-3);scene.add(rim);
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:'#eeebe6',roughness:1}));floor.rotation.x=-Math.PI/2;floor.position.y=-.001;floor.receiveShadow=true;scene.add(floor);
-const names={bunny:['米菲兔','圓潤耳朵 · 黑色刺繡五官 · 經典橘色洋裝'],bear:['輕鬆熊','圓圓臉頰 · 奶油色口鼻 · 軟胖小肚子'],owl:['依依的雪鴞','圓潤白臉 · 灰色冠羽斑 · 短短小翅膀'],prince:['小王子','金色毛氈髮束 · 綠色布衣 · 柔軟黃圍巾'],fox:['狐狸','圓潤臉頰 · 奶油色胸口 · 蓬鬆白尾尖'],friends:['聖誕小夥伴','給依依的三位小小守護者'],story:['星球小夥伴','把星星、玫瑰，和溫柔的陪伴送給妳']};
+const names={boy:['溫室裡的他','柔和微笑 · 雕塑髮束 · 奶油針織衫與熱可可'],bunny:['米菲兔','圓潤耳朵 · 黑色刺繡五官 · 經典橘色洋裝'],bear:['輕鬆熊','圓圓臉頰 · 奶油色口鼻 · 軟胖小肚子'],owl:['依依的雪鴞','圓潤白臉 · 灰色冠羽斑 · 短短小翅膀'],prince:['小王子','金色毛氈髮束 · 綠色布衣 · 柔軟黃圍巾'],fox:['狐狸','圓潤臉頰 · 奶油色胸口 · 蓬鬆白尾尖'],friends:['聖誕小夥伴','給依依的三位小小守護者'],story:['星球小夥伴','把星星、玫瑰，和溫柔的陪伴送給妳']};
 let current=null,box=null,kind='bunny',view='front',selection=0; const cache=new Map();
 const embeddedAssets=typeof __GIFT_ASSETS__==='undefined'?null:__GIFT_ASSETS__;
 const manifestPromise=embeddedAssets?Promise.resolve(embeddedAssets.manifest):fetch('./assets.json').then(r=>r.ok?r.json():{}).catch(()=>({}));
@@ -56,7 +56,9 @@ refreshStudioText();
 async function getModel(k){
  if(cache.has(k))return cache.get(k);
  let m;
- if(k==='friends'){
+ if(k==='boy'){
+  const {buildBoy}=await import('./boy.js');m=buildBoy().root;
+ }else if(k==='friends'){
   m=new THREE.Group();for(const [i,p] of ['bunny','bear','owl'].entries()){const o=cloneModel(await getModel(p));o.position.x+=(i-1)*.56;m.add(o);}
  }else if(k==='story'){
   const chars=await import('./story-characters.js');m=new THREE.Group();
