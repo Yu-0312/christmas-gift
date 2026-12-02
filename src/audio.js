@@ -1,4 +1,4 @@
-// Web Audio synth — zero external audio files
+// Web Audio effects and shared output for an optional supplied finale clip.
 let ctx = null, master = null, verb = null, verbGain = null, ambient = null;
 export const audio = { muted: false };
 
@@ -7,7 +7,7 @@ function ensure() {
   try {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
   } catch (e) { return null; }
-  master = ctx.createGain(); master.gain.value = 0.62;
+  master = ctx.createGain(); master.gain.value = audio.muted ? 0 : 0.62;
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -16; limiter.knee.value = 12; limiter.ratio.value = 12; limiter.attack.value = 0.003; limiter.release.value = 0.25;
   const tame = ctx.createBiquadFilter(); tame.type = 'lowpass'; tame.frequency.value = 9000; // no harsh fizz above 9 kHz

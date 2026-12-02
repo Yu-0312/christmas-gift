@@ -16,11 +16,12 @@ import { buildGifts, gifts, openGift, resetGifts, updateGifts, setToyPointMode }
 import { buildShip, SHIP, DOME } from './ship.js';
 import { buildRoof, ROOF } from './roof.js';
 import { createForeverMoment } from './forever.js';
+import { createFinaleMusic } from './finale-music.js';
 import { createSpaceFireworks } from './fireworks.js';
 import { createRooftopShow, createRooftopShowClock } from './rooftop-show.js';
 import { buildRosePlanet, ROSE } from './roseplanet.js';
 import { Player } from './player.js';
-import { unlockAudio, setMuted, audio, sfxWhoosh, sfxWire, sfxPop, sfxChimeArp, sfxSoft, sfxBalloonPop, sfxHiss, sfxStep } from './audio.js';
+import { unlockAudio, setMuted, audio, getAudioContext, getMasterNode, sfxWhoosh, sfxWire, sfxPop, sfxChimeArp, sfxSoft, sfxBalloonPop, sfxHiss, sfxStep } from './audio.js';
 import { PlanetWalker } from './planet-walk.js';
 import { tr, setLang, initLang, i18n, onLanguageChange } from './i18n.js';
 import { createQuestState, reduceQuest, questPage, questTargetLabel, questFeedback } from './quest.js';
@@ -601,6 +602,7 @@ async function init() {
 
   // ---------------- a shared sky, then a private Christmas letter ----------------
   const foreverEl = document.getElementById('forever');
+  const finaleMusic = createFinaleMusic({ clip: manifest.finaleMusic, getContext: getAudioContext, getOutput: getMasterNode });
   // Face across the greenhouse, through its long glass wall. Looking along the
   // old bench yaw put the bridge and repeated roof ribs across the whole show.
   const fireworksYaw = 0;
@@ -623,12 +625,13 @@ async function init() {
         foreverMoment.enter();
       },
       hide() {
+        finaleMusic.stop();
         foreverEl.classList.remove('show'); foreverEl.classList.add('out');
         foreverEl.setAttribute('aria-hidden', 'true');
         foreverMoment.exit({ immediate: true });
       },
     },
-    onFinish() { sfxChimeArp(784, 0.06); },
+    onFinish({ id }) { sfxChimeArp(784, 0.06); void finaleMusic.play(id); },
   });
   const rooftopClock = createRooftopShowClock(rooftopShow);
   app.syncCoopFireworks = (show, serverNow) => rooftopClock.sync(show, serverNow);
@@ -636,6 +639,7 @@ async function init() {
   app.seated = false;
   app.sitBeside = (seat) => {
     if (app.seated || app.transition) return;
+    void finaleMusic.preload();
     app.seated = true;
     player.vel.set(0, 0, 0);
     app.seatReturn = { pos: player.pos.clone(), yaw: player.yaw, pitch: player.pitch };

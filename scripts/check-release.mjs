@@ -4,12 +4,13 @@ import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { inspectManifestModels } from './model-assets.mjs';
+import { inspectFinaleAudio } from './finale-audio.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const offlineFiles = ['開始遊玩.html', '角色工作室.html'];
 const earthFiles = ['day', 'night', 'bump_roughness_clouds'].map(name => `textures/earth/earth_${name}_4096.jpg`);
 const fontFile = 'fonts/GreatVibes-Regular.ttf';
-const targetResource = /(?:^|\/)(?:textures\/earth(?:\/|$)|fonts\/GreatVibes[^/]*)/i;
+const targetResource = /(?:^|\/)(?:textures\/earth(?:\/|$)|fonts\/GreatVibes[^/]*|audio(?:\/|$))/i;
 const escapeRE = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const withoutComments = html => html.replace(/<!--[\s\S]*?-->/g, '');
 const attributes = tag => new Map([...tag.matchAll(/([^\s=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)]
@@ -43,7 +44,7 @@ export function checkOfflineHtml(name, source) {
   for (const [, , code] of blocks) {
     // Match URL consumers, not arbitrary quoted strings: embedded asset-map
     // keys and the array of keys passed through the resolver are intentional.
-    const consumer = /(?:\b(?:fetch|import)\s*\(|\bnew\s+(?:URL|Request)\s*\(|\.\s*(?:load|loadAsync|setPath|setResourcePath)\s*\(|\.\s*(?:src|href)\s*=)\s*(["'`])([^"'`\r\n]*)\1/g;
+    const consumer = /(?:\b(?:fetch|import)\s*\(|\bnew\s+(?:URL|Request|Audio)\s*\(|\.\s*(?:load|loadAsync|setPath|setResourcePath)\s*\(|\.\s*(?:src|href)\s*=)\s*(["'`])([^"'`\r\n]*)\1/g;
     for (const [, , value] of code.matchAll(consumer)) assert(!targetResource.test(value), `${name}: unresolved JavaScript URL: ${value}`);
     for (const value of cssURLs(code)) assert(!targetResource.test(value), `${name}: unresolved JavaScript CSS URL: ${value}`);
     for (const [, quote, key] of code.matchAll(/(["'`])((?:\.\/)?textures\/earth\/[^"'`]+)\1/g)) {
@@ -51,6 +52,13 @@ export function checkOfflineHtml(name, source) {
       assert(embedded.test(code), `${name}: Earth lookup key has no embedded data: ${key}`);
     }
   }
+}
+
+export async function checkFinaleAudioPackaging(manifest, publicDir, gameHtml) {
+  const audio = await inspectFinaleAudio(manifest, publicDir);
+  if (!audio) return;
+  const expected = `data:${audio.mime};base64,${audio.bytes.toString('base64')}`;
+  assert(gameHtml.includes(expected), `開始遊玩.html: missing or altered embedded ${audio.path}`);
 }
 
 async function file(path) {
@@ -108,6 +116,7 @@ async function main() {
   }
   assert(game.includes(`data:font/ttf;base64,${(await file(resolve(root, 'public', fontFile))).toString('base64')}`), `${offlineFiles[0]}: missing or altered embedded font`);
   const manifest=JSON.parse(await readFile(resolve(root,'public/assets.json'),'utf8'));
+  await checkFinaleAudioPackaging(manifest, resolve(root, 'public'), game);
   const models=await inspectManifestModels(manifest,resolve(root,'public'));
   assert(models.errors.length===0,`Declared model assets are not portable: ${models.errors.map(x=>x.key+': '+x.message).join('; ')}`);
   for(const {bytes,path} of models.valid)for(const name of offlineFiles){
