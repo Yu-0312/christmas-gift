@@ -2,6 +2,10 @@ name: Verify build and release packaging
 
 on:
   push:
+    # Release tags point at an already-verified commit. Verify branch pushes
+    # without scheduling the same three-platform matrix again for each tag.
+    branches:
+      - '**'
   pull_request:
   workflow_dispatch:
 
