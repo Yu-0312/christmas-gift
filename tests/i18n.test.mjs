@@ -189,16 +189,16 @@ test('language callbacks run after DOM translation and texture redraw; disposers
 test('language changes relocalise the real quest page without changing progress or inventory', t => {
   domFor(t);
   let state = createQuestState();
-  for (const target of ['fox', 'can']) state = reduceQuest(state, { type: 'interact', target });
+  for (const target of ['fox', 'can']) state = reduceQuest(state, { type: 'interact', target, inReach: true });
   Object.freeze(state);
   const snapshot = { ...state };
   setLang('zh-TW');
   const tw = questPage(state, tr);
   assert.equal(tw.target, 'spring');
-  assert.equal(tw.objective, '帶著水壺，到池邊的泉眼裝水');
+  assert.equal(tw.objective, '小路另一側，有水光在石頭之間晃動。');
   setLang('zh-CN');
   const cn = questPage(state, tr);
-  assert.equal(cn.objective, '带着水壶，到池边的泉眼装水');
+  assert.equal(cn.objective, '小路另一侧，有水光在石头之间晃动。');
   assert.equal(questTargetLabel(state, 'spring', tr), '泉眼 · 点击装水');
   assert.equal(cn.target, tw.target);
   assert.deepEqual(state, snapshot);
@@ -206,7 +206,7 @@ test('language changes relocalise the real quest page without changing progress 
   setLang('zh-TW');
   assert.deepEqual(questPage(state, tr), tw);
   assert.deepEqual(state, snapshot);
-  const next = reduceQuest(state, { type: 'interact', target: 'spring' });
+  const next = reduceQuest(state, { type: 'interact', target: 'spring', inReach: true });
   assert.deepEqual(next, { stage: 'water-rose', item: 'water-can', complete: false });
-  assert.equal(reduceQuest(next, { type: 'interact', target: 'rose' }).complete, true);
+  assert.equal(reduceQuest(next, { type: 'interact', target: 'rose', inReach: true }).complete, true);
 });

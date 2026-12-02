@@ -8,6 +8,50 @@ import { tr, registerTextTexture } from './i18n.js';
 // same lawn; the whole diorama can then tilt towards the ship as one object.
 export const ROSE = { center: new THREE.Vector3(-250, 140, -900), R: 6, S: 12.5 };
 const SQUASH = 0.62;
+const MAIN_PATH = [[-4.45,.75],[-3.45,1.05],[-2.95,1.72],[-1.95,1.82],[-1.05,.70],[-.25,.12],[.9,.15],[1.75,1.15],[2.7,1.50],[3.8,1.9]];
+const ENTRY_PATH = [[2.45,3.90],[3.2,3.25],[3.95,2.45],[3.8,1.9]];
+const ROSE_PATH = [[-1.05,.70],[-.60,.05],[-.60,-.95],[-.60,-1.9]];
+const CAN_HOME = { x: 3.45, z: 1.22, yaw: -.35, lift: .10 };
+
+// The navigation footprint follows the same local dome and prop positions as
+// the diorama. It is independent of rendering, so walking can be verified in Node.
+export function createRoseNavigation(root = new THREE.Group()) {
+  const radius = ROSE.R;
+  const topY = (x, z) => radius * SQUASH * Math.sqrt(Math.max(0, 1 - (x * x + z * z) / (radius * radius)));
+  const groundPoint = (x, z) => new THREE.Vector3(x, topY(x, z), z);
+  return {
+    root, radius, squash: SQUASH, walkRadius: 4.95, bodyRadius: .16,
+    eyeHeight: .94, speed: .85, topY,
+    normalAt(x, z, out = new THREE.Vector3()) {
+      const radial = Math.sqrt(Math.max(.000001, radius * radius - x * x - z * z));
+      return out.set(SQUASH * x / radial, 1, SQUASH * z / radial).normalize();
+    },
+    spawn: groundPoint(2.45, 3.90), spawnYaw: .55, spawnPitch: 0,
+    beaconPosition: groundPoint(2.05, 4.10),
+    canPosition: groundPoint(CAN_HOME.x, CAN_HOME.z),
+    paths: [MAIN_PATH, ENTRY_PATH, ROSE_PATH],
+    colliders: [
+      { id:'shed', type:'box', x:2.87, z:.25, halfX:.74, halfZ:.58, yaw:-.35 },
+      { id:'watering-can', type:'ellipse', x:CAN_HOME.x, z:CAN_HOME.z, rx:.34, rz:.20, yaw:CAN_HOME.yaw },
+      { id:'pond', type:'ellipse', x:1, z:2.45, rx:1.17, rz:.84 },
+      { id:'prince', type:'circle', x:-2.16, z:-.05, r:.34 },
+      { id:'fox', type:'ellipse', x:-2.38, z:.93, rx:.36, rz:.54 },
+      { id:'rose', type:'circle', x:-1.25, z:-.65, r:.40 },
+      { id:'windbreak', type:'box', x:-1.3, z:-1.19, halfX:.40, halfZ:.08, yaw:.10 },
+      { id:'chair', type:'circle', x:-3.55, z:.35, r:.38 },
+      { id:'plaque', type:'box', x:-.2, z:1.15, halfX:.49, halfZ:.07, yaw:.10 },
+      { id:'volcano-west', type:'circle', x:-1.5, z:-3.25, r:.96 },
+      { id:'volcano-middle', type:'circle', x:.1, z:-3.65, r:.78 },
+      { id:'volcano-east', type:'circle', x:2.75, z:-2.65, r:.63 },
+      { id:'sapling-west', type:'circle', x:-3.1, z:-1.65, r:.18 },
+      { id:'sapling-middle', type:'circle', x:1.7, z:-1.3, r:.15 },
+      { id:'sapling-front', type:'circle', x:.3, z:3.9, r:.14 },
+      { id:'sapling-east', type:'circle', x:4.15, z:-.85, r:.16 },
+      { id:'sapling-left', type:'circle', x:-3.7, z:2.5, r:.16 },
+      { id:'return-beacon', type:'circle', x:2.05, z:4.10, r:.20 },
+    ],
+  };
+}
 const NOISE = `
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float noise3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -29,8 +73,12 @@ export function buildRosePlanet(scene) {
   const fill = new THREE.PointLight(0xb8d7ec, 115 * S * S, 30 * S, 2);
   fill.position.set(7, 10, -3).multiplyScalar(S).applyQuaternion(root.quaternion).add(C); scene.add(fill);
 
-  const topY = (x, z) => R * SQUASH * Math.sqrt(Math.max(0, 1 - (x * x + z * z) / (R * R)));
+  const navigation = createRoseNavigation(root);
+  const topY = navigation.topY;
   const fixed = new THREE.Group(); root.add(fixed);
+  // Only rendered solid surfaces block interaction rays; never enlarge them
+  // into invisible collision walls or include the story objects' own proxies.
+  const occluders = [];
   const lam = (color, glow = 0.06, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.84, emissive: new THREE.Color(color).multiplyScalar(glow), ...extra });
   const mat = {
     wood: lam(0xb2834b), darkWood: lam(0x67452e), edge: lam(0xd5ad70),
@@ -106,9 +154,10 @@ export function buildRosePlanet(scene) {
     return add(fixed, geo, material);
   };
   const pathMat = lam(0xc3a46f, 0.04);
-  const pathPoints = [[-4.5, 0.7], [-3, 0.9], [-1.8, 0.75], [-0.3, 0.1], [1.0, 0.0], [2.5, 0.8], [3.8, 1.9]];
+  const pathPoints = MAIN_PATH;
   ribbon(pathPoints, 0.40, pathMat);
-  ribbon([[-1.6, 0.7], [-1.3, -0.2], [-1.15, -1.3], [-1.3, -2.5]], 0.25, pathMat);
+  ribbon(ENTRY_PATH, .42, pathMat);
+  ribbon(ROSE_PATH, .25, pathMat);
   const waterMat = new THREE.MeshPhysicalMaterial({ color: 0x7dbcc2, roughness: 0.16, metalness: 0.18, clearcoat: 1, emissive: 0x16454b, emissiveIntensity: 0.28, side: THREE.DoubleSide });
   const pondX = 1.0, pondZ = 2.45;
   // A surface patch avoids a horizontal disk disappearing inside a curved planet.
@@ -165,6 +214,7 @@ export function buildRosePlanet(scene) {
       const smoke = new THREE.Group(); g.add(smoke);
       const puffs = Array.from({ length: 4 }, (_, i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0xf0ded2, transparent: true, depthWrite: false })); sp.userData.ph = i / 4; smoke.add(sp); return sp; }); volcanoes.push({ puffs });
     }
+    g.traverse(obj => { if (obj.isMesh) occluders.push(obj); });
   };
   volcano(-1.5, -3.25, 1.05, true); volcano(.1, -3.65, .84, true); volcano(2.75, -2.65, .67, false);
 
@@ -254,7 +304,11 @@ export function buildRosePlanet(scene) {
   rod(lantern,mat.darkWood,[0,.12,0],[0,.29,0],.012);
   add(lantern,new THREE.CylinderGeometry(.07,.09,.16,8),mat.amber,0,0,0);
   add(lantern,new THREE.ConeGeometry(.11,.08,8),mat.darkWood,0,.13,0);add(lantern,new THREE.CylinderGeometry(.10,.10,.025,8),mat.darkWood,0,-.09,0);
-  const can=new THREE.Group();const canAnchor=place(can,3.50,.75,.025,-.35,root);const canHome=canAnchor.position.clone();const canMat=lam(0x73918a,.07,{metalness:.45,roughness:.4});
+  // The can belongs on a little stone outside the doorway. The shed floor and
+  // wall lean with the lawn; placing it beside their unrotated bounds buried it.
+  const canStone=new THREE.Group();place(canStone,CAN_HOME.x,CAN_HOME.z,.025,CAN_HOME.yaw);
+  add(canStone,new THREE.CylinderGeometry(1,.96,.09,40),mat.cream,.05,.045,0,[.37,1,.24]);
+  const can=new THREE.Group();can.name='watering-can';const canAnchor=place(can,CAN_HOME.x,CAN_HOME.z,CAN_HOME.lift,CAN_HOME.yaw,root);const canHome=canAnchor.position.clone();const canMat=lam(0x73918a,.07,{metalness:.45,roughness:.4});
   // Rolled thin-wall metal, a visible open neck, and a dark inset interior.
   const canProfile=[[0,.014],[.115,.014],[.128,.028],[.131,.055],[.122,.205],[.108,.246],[.100,.250],[.094,.244],[.098,.215],[.113,.052],[.106,.038],[0,.038]].map(p=>new THREE.Vector2(...p));
   add(can,new THREE.LatheGeometry(canProfile,40),canMat);
@@ -297,22 +351,32 @@ export function buildRosePlanet(scene) {
   [[-3.1,-1.65,1.0],[1.7,-1.3,.8],[.3,3.9,.7],[4.15,-.85,.85],[-3.7,2.5,.8]].forEach(p=>sap(...p));
 
   // Flowers and grass use instancing and respect the paths, pond and built areas.
-  const pathCurve=new THREE.CatmullRomCurve3(pathPoints.map(([x,z])=>new THREE.Vector3(x,0,z)));
-  const pathSamples=pathCurve.getPoints(80);
+  const pathSamples=navigation.paths.flatMap(points=>new THREE.CatmullRomCurve3(points.map(([x,z])=>new THREE.Vector3(x,0,z))).getPoints(100));
   const freeLawn=(x,z)=>{
     if(((x-pondX)/1.2)**2+((z-pondZ)/.9)**2<1.2)return false;
     if(pathSamples.some(p=>(x-p.x)**2+(z-p.z)**2<.15))return false;
     if((x+1.25)**2+(z+.65)**2<.35)return false;
     if((x+2.1)**2+(z+.05)**2<.15)return false;
     if((x+2.4)**2+(z-.8)**2<.42)return false;
+    if(((x-CAN_HOME.x)/.60)**2+((z-CAN_HOME.z)/.45)**2<1)return false;
+    if((x-navigation.beaconPosition.x)**2+(z-navigation.beaconPosition.z)**2<.18)return false;
     if(Math.abs(x-2.8)<1.1&&Math.abs(z-.25)<1.0)return false;
     if(z>2.7&&x<.7&&x>-2.6&&Math.abs(x+1.25*(z-2.6))<.35)return false;
     return true;
   };
+  // Rejection sampling is bounded so a later path change cannot stall loading.
+  // The fallback sits in the open lawn behind the rose, away from the footpaths.
+  const sampleLawn=(radius)=>{
+    for(let attempt=0;attempt<64;attempt++){
+      const a=rnd()*Math.PI*2,r=Math.sqrt(rnd())*radius,x=Math.cos(a)*r,z=Math.sin(a)*r;
+      if(freeLawn(x,z))return{x,z};
+    }
+    return{x:0,z:-1.8};
+  };
   const matrix=new THREE.Matrix4(), quat=new THREE.Quaternion(), color=new THREE.Color();
   const flowers=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.036,0),lam(0xffffff,.12),260);
   const flowerCols=[0xf8e7bb,0xe6b9ac,0xe1cfe8,0xeecb69];
-  for(let i=0;i<260;i++){let x,z;do{const a=rnd()*Math.PI*2,r=Math.sqrt(rnd())*5.15;x=Math.cos(a)*r;z=Math.sin(a)*r;}while(!freeLawn(x,z));matrix.makeTranslation(x,topY(x,z)+.055,z);flowers.setMatrixAt(i,matrix);flowers.setColorAt(i,color.set(flowerCols[i%4]));}root.add(flowers);
+  for(let i=0;i<260;i++){const{x,z}=sampleLawn(5.15);matrix.makeTranslation(x,topY(x,z)+.055,z);flowers.setMatrixAt(i,matrix);flowers.setColorAt(i,color.set(flowerCols[i%4]));}root.add(flowers);
   // Four bent blades make each instance a grass clump, with sRGB greens rather
   // than over-bright linear values. Clustering leaves small breathing spaces.
   const bladePositions=[],bladeNormals=[];
@@ -326,9 +390,13 @@ export function buildRosePlanet(scene) {
   const grassMat=lam(0xffffff,.008,{side:THREE.DoubleSide});
   const tufts=new THREE.InstancedMesh(bladeGeo,grassMat,2400);
   const grassPalette=[0x547332,0x405e27,0x66833b,0x759047,0x486d31];
-  const grassCenters=Array.from({length:42},()=>{let x,z;do{const a=rnd()*6.28,r=Math.sqrt(rnd())*4.9;x=Math.cos(a)*r;z=Math.sin(a)*r;}while(!freeLawn(x,z));return{x,z};});
+  const grassCenters=Array.from({length:42},()=>sampleLawn(4.9));
   for(let i=0;i<2400;i++){
-    let x,z;do{const c=grassCenters[i%grassCenters.length];x=c.x+rr(-.70,.70);z=c.z+rr(-.70,.70);}while(x*x+z*z>28.0||!freeLawn(x,z));
+    const center=grassCenters[i%grassCenters.length];let x=center.x,z=center.z;
+    for(let attempt=0;attempt<48;attempt++){
+      const candidateX=center.x+rr(-.70,.70),candidateZ=center.z+rr(-.70,.70);
+      if(candidateX*candidateX+candidateZ*candidateZ<=28.0&&freeLawn(candidateX,candidateZ)){x=candidateX;z=candidateZ;break;}
+    }
     quat.setFromEuler(new THREE.Euler(rr(-.16,.16),rr(0,6),rr(-.16,.16)));
     const gs=rr(.70,1.45);matrix.compose(new THREE.Vector3(x,topY(x,z)+.018,z),quat,new THREE.Vector3(gs,gs,gs));tufts.setMatrixAt(i,matrix);tufts.setColorAt(i,color.set(grassPalette[i%grassPalette.length]));
   }root.add(tufts);
@@ -341,6 +409,7 @@ export function buildRosePlanet(scene) {
   // Chunky stones break up the grass/strata seam without expensive individual meshes.
   const rocks=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1,0),mat.rock,100);
   for(let i=0;i<100;i++){const a=i/100*Math.PI*2,r=rr(5.05,5.65),x=Math.cos(a)*r,z=Math.sin(a)*r;quat.setFromEuler(new THREE.Euler(rnd(),rnd()*6,rnd()));matrix.compose(new THREE.Vector3(x,topY(x,z)-.06,z),quat,new THREE.Vector3(rr(.13,.35),rr(.1,.27),rr(.12,.35)));rocks.setMatrixAt(i,matrix);rocks.setColorAt(i,color.set(i%4?0xbba382:0x6c8146));}root.add(rocks);
+  occluders.push(rocks);
 
   // Smooth, opaque cloud clusters preserve soft silhouettes without alpha sorting.
   const cloudRing=new THREE.Group();root.add(cloudRing);
@@ -355,6 +424,27 @@ export function buildRosePlanet(scene) {
   rod(plaque,mat.darkWood,[-.30,0,0],[-.30,.45,0],.025);rod(plaque,mat.darkWood,[.30,0,0],[.30,.45,0],.025);
   box(plaque,mat.darkWood,.96,.38,.065,0,.5,0);add(plaque,new THREE.PlaneGeometry(.91,.34),new THREE.MeshStandardMaterial({map:labelTex,roughness:.9,emissive:0x44351b,emissiveIntensity:.1}),0,.5,.035);
 
+  // A physical landing lantern sits beside the path. It is the one familiar
+  // point to return to, not a screen-space marker leading through the story.
+  const beacon = new THREE.Group();
+  const beaconAnchor=place(beacon,navigation.beaconPosition.x,navigation.beaconPosition.z,.015,0,root);
+  beaconAnchor.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),navigation.normalAt(navigation.beaconPosition.x,navigation.beaconPosition.z));
+  beaconAnchor.rotateY(2.05); // The label faces the arrival path, not the cliff.
+  add(beacon,new THREE.CylinderGeometry(.23,.27,.10,32),mat.cream,0,.05,0);
+  const beaconRim=add(beacon,new THREE.TorusGeometry(.232,.012,8,40),mat.gold,0,.105,0);beaconRim.rotation.x=-Math.PI/2;
+  rod(beacon,mat.gold,[0,.11,0],[0,.67,0],.028,.021);
+  add(beacon,new THREE.CylinderGeometry(.12,.14,.20,12),mat.amber,0,.72,0);
+  add(beacon,new THREE.ConeGeometry(.18,.10,12),mat.gold,0,.88,0);
+  for(const a of [0,Math.PI/2,Math.PI,Math.PI*1.5])rod(beacon,mat.gold,[Math.cos(a)*.12,.61,Math.sin(a)*.12],[Math.cos(a)*.10,.83,Math.sin(a)*.10],.009);
+  const beaconGlowMaterial=new THREE.MeshBasicMaterial({color:0xffd48e,transparent:true,opacity:.42,depthWrite:false});
+  const beaconHalo=add(beacon,new THREE.TorusGeometry(.20,.009,8,48),beaconGlowMaterial,0,.72,0);beaconHalo.rotation.x=Math.PI/2;
+  const drawBeacon=(ctx,w,h)=>{ctx.fillStyle='#3b4940';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#d8bd82';ctx.lineWidth=5;ctx.strokeRect(5,5,w-10,h-10);ctx.fillStyle='#f3dfb6';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='500 64px serif';ctx.fillText(tr('返航信標'),w/2,h/2);};
+  const beaconTexture=canvasTex(384,128,drawBeacon);registerTextTexture(beaconTexture,()=>drawBeacon(beaconTexture.userData.ctx,384,128));
+  box(beacon,mat.darkWood,.43,.16,.035,0,.39,.03);
+  add(beacon,new THREE.PlaneGeometry(.40,.135),new THREE.MeshStandardMaterial({map:beaconTexture,roughness:.9,emissive:0x332715,emissiveIntensity:.15}),0,.39,.049);
+  const returnBeacon=add(beacon,new THREE.CylinderGeometry(.27,.27,1.0,16),new THREE.MeshBasicMaterial({visible:false}),0,.46,0);
+  returnBeacon.name='planet-return-beacon';returnBeacon.userData.returnBeacon=true;
+
   // Merge immutable little props by material. The moving bell, petals, smoke and
   // particles stay separate, while the shed/furniture cost only a few draw calls.
   root.updateWorldMatrix(true,true);
@@ -364,7 +454,15 @@ export function buildRosePlanet(scene) {
     const list=batches.get(obj.material)||[];list.push(g);batches.set(obj.material,list);
   });
   root.remove(fixed);
-  for(const [material,geometries] of batches){const geo=mergeGeometries(geometries,false);if(geo)add(root,geo,material);geometries.forEach(g=>g.dispose());}
+  const nonSolidMaterials=new Set([pathMat,waterMat,rippleMat,mat.leaf]);
+  for(const [material,geometries] of batches){
+    const geo=mergeGeometries(geometries,false);
+    if(geo){
+      const mesh=add(root,geo,material);
+      if(!nonSolidMaterials.has(material)&&material.visible&&!material.transparent&&material.opacity===1)occluders.push(mesh);
+    }
+    geometries.forEach(g=>g.dispose());
+  }
 
   const far=new THREE.Group();far.position.copy(C).add(new THREE.Vector3(-15,10,-12).multiplyScalar(S));far.scale.setScalar(S);scene.add(far);
   ball(far,lam(0xb8ab8d,.22),0,0,0,1.15,1.05,1.15);
@@ -383,9 +481,12 @@ export function buildRosePlanet(scene) {
     const target=add(root,new THREE.CylinderGeometry(radius,radius,height,16),targetMaterial,x,topY(x,z)+y,z);
     target.name=`quest-${key}`;target.userData.questKey=key;return target;
   };
+  // Attach the can's proxy to the same tilted anchor as its visible model.
+  const canTarget=add(canAnchor,new THREE.CylinderGeometry(.27,.27,.42,16),targetMaterial,.025,.205,0);
+  canTarget.name='quest-can';canTarget.userData.questKey='can';
   const questTargets={
     fox:makeTarget('fox',-2.35,1.05,.37,.35,.76),
-    can:makeTarget('can',3.50,.75,.20,.25,.42),
+    can:canTarget,
     spring:makeTarget('spring',pondX,pondZ,.10,.82,.22),
     rose:hitRose,
   };
@@ -398,8 +499,8 @@ export function buildRosePlanet(scene) {
     questStage=stage;questClock=0;questWater.visible=false;questStar.visible=stage==='complete';
     const collected=stage==='fill-can'||stage==='water-rose'||stage==='complete';
     questTargets.can.visible=!collected;
-    can.visible=stage!=='fill-can';can.rotation.set(0,0,0);canAnchor.position.copy(canHome);
-    if(stage==='water-rose'||stage==='complete'){
+    can.visible=stage!=='fill-can'&&stage!=='water-rose';can.rotation.set(0,0,0);canAnchor.position.copy(canHome);
+    if(stage==='complete'){
       canAnchor.position.set(-.57,topY(-.57,-.35)+.37,-.35);can.rotation.z=-.56;can.rotation.y=Math.PI;
       questWater.visible=stage==='complete';
     }
@@ -409,11 +510,11 @@ export function buildRosePlanet(scene) {
   const questFocus=(key)=>{
     if(key==='rose')return focusRose();
     root.updateWorldMatrix(true,true);
-    const presets={fox:[[-3.8,5.1,3.1],[-2.35,topY(-2.35,1.05)+.38,1.05]],can:[[4.8,5.1,2.7],[3.50,topY(3.50,.75)+.20,.75]],spring:[[2.6,6.3,5.6],[pondX,topY(pondX,pondZ)+.10,pondZ]]};
+    const presets={fox:[[-3.8,5.1,3.1],[-2.35,topY(-2.35,1.05)+.38,1.05]],can:[[4.8,5.1,2.7],[CAN_HOME.x,topY(CAN_HOME.x,CAN_HOME.z)+.30,CAN_HOME.z]],spring:[[2.6,6.3,5.6],[pondX,topY(pondX,pondZ)+.10,pondZ]]};
     const p=presets[key];return p?{position:worldLocal(...p[0]),target:worldLocal(...p[1])}:focusRose();
   };
   return {
-    root,rose,hitRose,ground,center:C,upDir:up.clone(),scale:S,prince,fox,questTargets,setQuestVisual,questFocus,
+    root,rose,hitRose,ground,occluders,center:C,upDir:up.clone(),scale:S,prince,fox,questTargets,setQuestVisual,questFocus,navigation,returnBeacon,
     worldTop(){return rose.getWorldPosition(new THREE.Vector3());},
     // A view of the entire island, with the rose, prince, fox, pond and shed together.
     overview(){root.updateWorldMatrix(true,true);return{position:worldLocal(8.8,11.0,12.5),target:worldLocal(-.3,2.6,.2)};},
@@ -423,6 +524,8 @@ export function buildRosePlanet(scene) {
     setOpen(open){state.target=open?1:0;state.t=0;return !!open;},
     resetQuest(){state.target=0;state.t=0;setQuestVisual('meet-fox');},
     update(t,dt){
+      beaconGlowMaterial.opacity=.38+Math.sin(t*1.6)*.10;
+      beaconHalo.rotation.z=t*.18;
       questClock+=dt;
       if(questStage==='complete'){
         questWater.visible=questClock<3.1;

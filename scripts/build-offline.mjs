@@ -2,10 +2,14 @@ import { build } from 'vite';
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { embedManifestModels } from './model-assets.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dataURL = async (path, mime) => `data:${mime};base64,${(await readFile(resolve(root, 'public', path))).toString('base64')}`;
-const resources = { manifest: JSON.parse(await readFile(resolve(root, 'public/assets.json'), 'utf8')) };
+const sourceManifest = JSON.parse(await readFile(resolve(root, 'public/assets.json'), 'utf8'));
+const modelAssets = await embedManifestModels(sourceManifest, resolve(root, 'public'));
+const resources = { manifest: modelAssets.manifest };
+if (modelAssets.valid.length) console.log(`[models] Embedded ${modelAssets.valid.length} GLB gift entries; no model network requests are needed offline.`);
 for (const name of ['day', 'night', 'bump_roughness_clouds']) {
   const path = `textures/earth/earth_${name}_4096.jpg`;
   resources[path] = await dataURL(path, 'image/jpeg');
@@ -20,7 +24,7 @@ const editions = [
 for (const edition of editions) {
   const result = await build({
     configFile: false, root, publicDir: false, logLevel: 'warn',
-    define: { __GIFT_ASSETS__: JSON.stringify(resources) },
+    define: { __GIFT_ASSETS__: JSON.stringify(edition.entry === 'src/model-studio.js' ? { manifest: resources.manifest } : resources) },
     build: {
       target: 'es2022', write: false, minify: true,
       lib: { entry: resolve(root, edition.entry), name: 'YiyiChristmasGift', formats: ['iife'] },

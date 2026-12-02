@@ -74,9 +74,44 @@ function addShortPile(g,materials,{count=12000,seed=7,length=.007,exclude=()=>fa
   const pile=add(g,geo,mat);pile.name='short-plush-pile';pile.castShadow=false;pile.receiveShadow=false;pile.userData.fibers=made;g.userData.pileTriangles=made*3;
   return g;
 }
-function curvedRibbon(g,mat,points,width){
+function curvedRibbon(g,mat,points,width,hemMat){
   const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),p=[],uv=[],idx=[];
   for(let i=0;i<=32;i++){const t=i/32,c=curve.getPoint(t);for(let j=0;j<=6;j++){const u=j/6-.5;p.push(c.x,c.y+u*width,c.z+Math.sin(u*Math.PI)*.010+Math.sin(t*9)*.006);uv.push(t,j/6);if(i<32&&j<6){const a=i*7+j;idx.push(a,a+7,a+1,a+1,a+7,a+8);}}}
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();add(g,geo,mat);
+  if(hemMat)for(const side of[-1,1]){
+    const hem=[];for(let i=0;i<=32;i++){const t=i/32,c=curve.getPoint(t),u=side*(.5-.004/width);hem.push([c.x,c.y+u*width,c.z+Math.sin(u*Math.PI)*.010+Math.sin(t*9)*.006+.0012]);}
+    stitch(g,hemMat,hem,.00115);
+  }
+}
+// A shallow satin-stitched eye follows the stuffed cheek instead of sitting on
+// it like a hard bead. Every ring is projected onto the same face surface.
+function embroideredEye(g,mat,face,cx,cy,rx,ry,lean=0){
+  const p=[],uv=[],idx=[],rings=5,steps=32;
+  for(let r=0;r<=rings;r++)for(let i=0;i<=steps;i++){
+    const a=i/steps*Math.PI*2,t=r/rings,x=Math.cos(a)*rx*t,y=Math.sin(a)*ry*t;
+    p.push(...face(cx+x+lean*y,cy+y,.0012+.0015*(1-t*t)));uv.push(.5+x/rx*.5,.5+y/ry*.5);
+    if(r<rings&&i<steps){const k=r*(steps+1)+i;idx.push(k,k+steps+1,k+1,k+1,k+steps+1,k+steps+2);}
+  }
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();add(g,geo,mat);
+}
+// Soft, closed hair locks have rounded cross-sections and taper into the cap.
+// The silhouette remains fabric-like, with no hard wedges or floating fringe.
+function paddedLock(g,mat,points,width,depth=.013){
+  const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),rows=22,sides=14,p=[],uv=[],idx=[];
+  const tangent=new THREE.Vector3(),across=new THREE.Vector3(),out=new THREE.Vector3(),zAxis=new THREE.Vector3(0,0,1);
+  for(let i=0;i<=rows;i++){
+    const t=i/rows,c=curve.getPoint(t),taper=Math.pow(Math.sin(Math.PI*t),.67);
+    tangent.copy(curve.getTangent(t));across.crossVectors(tangent,zAxis).normalize();out.crossVectors(across,tangent).normalize();
+    for(let j=0;j<=sides;j++){
+      const a=j/sides*Math.PI*2,point=c.clone().addScaledVector(across,Math.cos(a)*(.0008+width*taper)).addScaledVector(out,Math.sin(a)*(.0008+depth*taper));
+      p.push(point.x,point.y,point.z);uv.push(j/sides,t);
+      if(i<rows&&j<sides){const k=i*(sides+1)+j;idx.push(k,k+sides+1,k+1,k+1,k+sides+1,k+sides+2);}
+    }
+  }
+  for(const end of[0,1]){
+    const c=curve.getPoint(end),center=p.length/3,offset=end*rows*(sides+1);p.push(c.x,c.y,c.z);uv.push(.5,end);
+    for(let j=0;j<sides;j++)end?idx.push(center,offset+j+1,offset+j):idx.push(center,offset+j,offset+j+1);
+  }
   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();add(g,geo,mat);
 }
 // Broad padded felt clumps: a closed leaf with a low soft ridge, not hair strands.
@@ -115,7 +150,7 @@ function seamArc(g,mat,center,radii,start,end,steps=22){
 
 export function createPrince(){
   const g=new THREE.Group();g.name='little-prince';
-  const skin=plush(0xf0d4ad),green=plush(0x6c8855),lightGreen=plush(0x91a772),gold=plush(0xe3bd58),hair=plush(0xd9af51),hairLight=plush(0xe3bf68),boot=plush(0x8b7156),cream=plush(0xf1dec0),dark=thread(0x43362e),seam=thread(0xab936c),greenThread=thread(0x526d43),yellowThread=thread(0xcaa24a);
+  const skin=plush(0xf1d7b6),green=plush(0x6c8855),lightGreen=plush(0x91a772),gold=plush(0xe3bd58),hair=plush(0xdbb359),hairLight=plush(0xe6c575),boot=plush(0x8b7156),cream=plush(0xf1dec0),dark=thread(0x342b27),seam=thread(0xab936c),greenThread=thread(0x526d43),yellowThread=thread(0xcaa24a),browThread=thread(0xa98a55),smileThread=thread(0x805c4b),hemThread=thread(0xd2ad53);
   // Rounded one-piece stuffed suit: short limbs and a compact huggable body.
   const body=sculpt('plush-prince-body',[[0,.667,0,.195,.255,.135]],
     [[[-.148,.815,0],[-.245,.545,.045],.067,.055],[[.148,.815,0],[.245,.545,.045],.067,.055],[[-.087,.485,0],[-.105,.173,.022],.070,.059],[[.087,.485,0],[.105,.173,.022],.070,.059]],
@@ -125,38 +160,69 @@ export function createPrince(){
     ball(g,boot,[side*.105,.078,.060],[.079,.078,.107]);
     stitch(g,seam,[[side*.105-.055,.047,.125],[side*.105-.025,.035,.153],[side*.105+.025,.035,.153],[side*.105+.055,.047,.125]],.002);
     const cuff=add(g,new THREE.CylinderGeometry(.058,.058,.033,28),lightGreen,[side*.245,.547,.045]);cuff.rotation.z=side*.30;
+    const cuffSeam=add(cuff,new THREE.TorusGeometry(.058,.0012,6,32),greenThread,[0,-.010,0]);cuffSeam.rotation.x=Math.PI/2;
     ball(g,skin,[side*.252,.489,.051],[.053,.065,.049]);ball(g,skin,[side*.215,.506,.080],[.027,.034,.026]);
   }
   ball(g,skin,[0,.942,0],[.076,.072,.070]);
-  // The head is deliberately larger than a human head, with painted textile cheeks.
-  const headGeo=new THREE.SphereGeometry(1,56,40),hp=headGeo.attributes.position,colors=[],base=new THREE.Color(0xf0d4ad),pink=new THREE.Color(0xe9b8a2),c=new THREE.Color();
+  // Enesco's officially licensed cloth doll and the classic Barrado plush inform
+  // the quiet embroidered expression, soft cheeks and gently tousled gold hair.
+  // A little fullness below the eyes keeps the face childlike without enlarging it.
+  const headGeo=new THREE.SphereGeometry(1,64,46),hp=headGeo.attributes.position,colors=[],base=new THREE.Color(0xf1d7b6),pink=new THREE.Color(0xe4a698),c=new THREE.Color();
+  const headProfile=y=>({x:.244*(1+.035*Math.exp(-(((y+.24)/.38)**2))-.055*Math.max(0,-y)**2),z:.216*(1+.025*Math.exp(-(((y+.20)/.42)**2)))});
   for(let i=0;i<hp.count;i++){
-    const x=hp.getX(i),y=hp.getY(i),z=hp.getZ(i),blush=Math.exp(-(((Math.abs(x)-.52)/.24)**2+((y+.13)/.25)**2))*Math.max(0,z);
-    hp.setXYZ(i,x*.242,y*.232,z*.218);c.copy(base).lerp(pink,blush*.40);colors.push(c.r,c.g,c.b);
-  }headGeo.computeVertexNormals();headGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));add(g,headGeo,plush(0xffffff,{vertexColors:true}),[0,1.152,0]);
-  for(const side of[-1,1])ball(g,skin,[side*.235,1.145,0],[.038,.051,.035]);
-  const face=(x,y,lift=.003)=>[x,y,.218*Math.sqrt(Math.max(0,1-(x/.242)**2-((y-1.152)/.232)**2))+lift];
+    const x=hp.getX(i),y=hp.getY(i),z=hp.getZ(i),profile=headProfile(y),blush=Math.exp(-(((Math.abs(x)-.50)/.25)**2+((y+.19)/.20)**2))*Math.max(0,z);
+    hp.setXYZ(i,x*profile.x,y*.231,z*profile.z);c.copy(base).lerp(pink,blush*.30);colors.push(c.r,c.g,c.b);
+  }headGeo.computeVertexNormals();headGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));add(g,headGeo,plush(0xffffff,{vertexColors:true}),[0,1.151,0]);
+  for(const side of[-1,1])ball(g,skin,[side*.237,1.142,-.002],[.035,.045,.031]);
+  const face=(x,y,lift=.0025)=>{const yn=(y-1.151)/.231,profile=headProfile(yn);return[x,y,profile.z*Math.sqrt(Math.max(0,1-(x/profile.x)**2-yn*yn))+lift];};
   for(const side of[-1,1]){
-    const x=side*.083,p=face(x,1.173,.003);const eye=ball(g,dark,p,[.0165,.022,.0045]);eye.rotation.y=side*.30;
+    const x=side*.079,ey=1.159+(side<0?.001:0);
+    embroideredEye(g,dark,face,x,ey,.0135,.017,side*.07);
+    // Tiny upper curves and warm, almost tone-on-tone brows carry the expression.
+    stitch(g,dark,[face(x-.010,ey+.011,.002),face(x,ey+.016,.003),face(x+.010,ey+.011,.002)],.00115);
+    const by=1.198+(side<0?.003:0);
+    stitch(g,browThread,[face(x-.022,by-.003,.002),face(x-.008,by+.003,.002),face(x+.009,by+.004,.002),face(x+.021,by,.002)],.0018);
   }
-  stitch(g,dark,[face(-.030,1.101),face(-.016,1.089),face(0,1.085),face(.016,1.089),face(.030,1.101)],.0032);
-  stitch(g,seam,[face(-.007,1.129,.002),face(.007,1.129,.002)],.0022);
-  // Flat padded felt hair, with a scalloped fringe and two short crown tufts.
+  // A small stuffed nose and a shallow, slightly uneven stitched smile.
+  ball(g,skin,face(.001,1.124,-.001),[.011,.010,.011]);
+  stitch(g,smileThread,[face(-.029,1.096),face(-.014,1.088),face(.002,1.087),face(.018,1.091),face(.031,1.100)],.0022);
+  // An understated cap anchors six soft, swept locks; the silhouette stays the
+  // same height as the previous doll while the fringe is less mechanically even.
   const capGeo=new THREE.SphereGeometry(1,48,28,0,Math.PI*2,0,Math.PI*.62),cp=capGeo.attributes.position;
-  for(let i=0;i<cp.count;i++){const x=cp.getX(i),y=cp.getY(i),z=cp.getZ(i),phi=Math.atan2(z,x),front=Math.max(0,Math.sin(phi)),theta=Math.acos(Math.min(1,Math.max(-1,y)))/(Math.PI*.62)*(1.91-.65*front*front);cp.setXYZ(i,Math.cos(phi)*Math.sin(theta)*.246,Math.cos(theta)*.238,Math.sin(phi)*Math.sin(theta)*.222);}capGeo.computeVertexNormals();add(g,capGeo,hair,[0,1.155,-.005]);
-  const fringe=[[-.17,1.315,-.145,1.204,.158],[-.105,1.357,-.085,1.205,.193],[-.035,1.377,-.015,1.235,.216],[.045,1.369,.075,1.238,.205],[.12,1.336,.170,1.213,.155]];
-  for(let i=0;i<fringe.length;i++){const[x,y,tx,ty,z]=fringe[i];feltLeaf(g,i%2?hairLight:hair,[[x,y,z*.47],[x+.012,y-.040,z*.82],[tx,ty+.035,z],[tx,ty,z+.008]],.049,.009);}
-  feltLeaf(g,hairLight,[[-.06,1.365,-.005],[-.09,1.413,.015],[-.06,1.438,.025],[-.020,1.446,.021]],.034,.006);
-  feltLeaf(g,hair,[[.02,1.373,-.028],[.075,1.412,-.008],[.108,1.424,.001],[.137,1.417,.006]],.035,.006);
-  seamArc(g,yellowThread,[0,1.155,-.008],[.247,.239],Math.PI*.59,Math.PI*.95,18);
+  for(let i=0;i<cp.count;i++){const x=cp.getX(i),y=cp.getY(i),z=cp.getZ(i),phi=Math.atan2(z,x),front=Math.max(0,Math.sin(phi)),theta=Math.acos(Math.min(1,Math.max(-1,y)))/(Math.PI*.62)*(1.91-.65*front*front);cp.setXYZ(i,Math.cos(phi)*Math.sin(theta)*.249,Math.cos(theta)*.239,Math.sin(phi)*Math.sin(theta)*.222);}capGeo.computeVertexNormals();add(g,capGeo,hair,[0,1.155,-.005]);
+  const locks=[
+    [[[-.178,1.308,.080],[-.196,1.274,.116],[-.196,1.222,.133],[-.181,1.191,.137]],.030,hair],
+    [[[-.121,1.353,.078],[-.142,1.316,.140],[-.133,1.259,.183],[-.105,1.219,.194]],.037,hairLight],
+    [[[-.050,1.382,.040],[-.076,1.346,.126],[-.064,1.281,.203],[-.028,1.238,.213]],.039,hair],
+    [[[.022,1.385,.044],[.013,1.353,.132],[.032,1.304,.193],[.070,1.259,.205]],.037,hairLight],
+    [[[.092,1.363,.055],[.096,1.326,.125],[.123,1.277,.172],[.161,1.239,.166]],.034,hair],
+    [[[.163,1.318,.061],[.190,1.285,.103],[.202,1.235,.115],[.196,1.204,.120]],.027,hairLight],
+  ];
+  for(const[points,width,mat]of locks){
+    const fitted=points.map(([x,y],i)=>[x,y,.222*Math.sqrt(Math.max(0,1-(x/.249)**2-((y-1.155)/.239)**2))-.005+(i===0||i===points.length-1?.001:.006)]);
+    paddedLock(g,mat,fitted,width,.013);
+  }
+  // One swept tuft grows out of the cap; its broad middle overlaps the crown.
+  paddedLock(g,hairLight,[[-.045,1.346,.092],[-.035,1.378,.067],[-.004,1.402,.040],[.035,1.408,.022]],.031,.014);
+  paddedLock(g,hairLight,[[.155,1.287,-.125],[.198,1.295,-.124],[.226,1.281,-.084],[.239,1.260,-.044]],.019,.010);
   // A soft green jacket, stitched buttons and the unmistakable golden scarf.
-  stitch(g,greenThread,[[0,.847,.124],[0,.76,.136],[0,.65,.137],[0,.526,.113]],.0022);
-  for(const y of[.819,.741,.663])ball(g,gold,[.010,y,Math.sqrt(Math.max(0,1-((y-.667)/.255)**2))*.135+.004],[.014,.014,.004]);
+  const jacketFace=(x,y,lift=.0025)=>[x,y,.135*Math.sqrt(Math.max(0,1-(x/.195)**2-((y-.667)/.255)**2))+lift];
+  stitch(g,greenThread,[jacketFace(0,.861),jacketFace(0,.76),jacketFace(0,.65),jacketFace(0,.526)],.0018);
+  for(const side of[-1,1]){
+    stitch(g,greenThread,[jacketFace(side*.058,.862),jacketFace(side*.063,.831),jacketFace(side*.025,.807)],.0016);
+    stitch(g,greenThread,[jacketFace(side*.066,.720),jacketFace(side*.097,.712),jacketFace(side*.125,.720)],.0015);
+  }
+  for(const y of[.819,.741,.663]){
+    const p=jacketFace(.010,y,.004);ball(g,gold,p,[.013,.013,.004]);
+    stitch(g,yellowThread,[[.006,y-.004,p[2]+.004],[.014,y+.004,p[2]+.004]],.0009);
+    stitch(g,yellowThread,[[.006,y+.004,p[2]+.004],[.014,y-.004,p[2]+.004]],.0009);
+  }
   const belt=add(g,new THREE.CylinderGeometry(.191,.194,.042,40,1,true),gold,[0,.618,0],[1,1,.70]);
   const scarfMat=plush(0xe6c15e,{side:THREE.DoubleSide});
   add(g,new THREE.CylinderGeometry(.096,.099,.066,40,1,true),scarfMat,[0,.944,0],[1,1,.86]);ball(g,scarfMat,[-.082,.937,.025],[.035,.039,.031]);
-  curvedRibbon(g,scarfMat,[[-.09,.949,-.014],[-.21,.985,-.045],[-.37,.983,-.056],[-.49,1.040,-.036],[-.60,1.028,-.005]],.092);
-  curvedRibbon(g,scarfMat,[[-.09,.924,-.008],[-.19,.913,-.049],[-.29,.957,-.070],[-.36,.944,-.074]],.057);
+  for(const dy of[-.024,.024]){const hem=[];for(let i=0;i<=40;i++){const a=i/40*Math.PI*2,r=dy<0?.099:.097;hem.push([Math.sin(a)*r,.944+dy,Math.cos(a)*r*.86]);}stitch(g,hemThread,hem,.0012);}
+  curvedRibbon(g,scarfMat,[[-.09,.949,-.014],[-.21,.985,-.045],[-.37,.983,-.056],[-.49,1.040,-.036],[-.60,1.028,-.005]],.092,hemThread);
+  curvedRibbon(g,scarfMat,[[-.09,.924,-.008],[-.19,.913,-.049],[-.29,.957,-.070],[-.36,.944,-.074]],.057,hemThread);
   g.userData.height=1.446;g.userData.style='soft-plush';finish(g);return addShortPile(g,new Set([green,lightGreen,gold,hair,hairLight,boot,scarfMat]),{seed:1605,length:.0075});
 }
 

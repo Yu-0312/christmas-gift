@@ -12,30 +12,30 @@ export function createQuestState() {
 export function reduceQuest(current, action) {
   if (action?.type === 'reset') return createQuestState();
   const step = QUEST_STAGES.indexOf(current.stage);
-  if (action?.type !== 'interact' || step < 0 || step >= TARGETS.length || action.target !== TARGETS[step]) return current;
+  if (action?.type !== 'interact' || action.inReach !== true || step < 0 || step >= TARGETS.length || action.target !== TARGETS[step]) return current;
   const next = step + 1;
   return { stage: QUEST_STAGES[next], item: ITEMS[next], complete: next === TARGETS.length };
 }
 
 const PAGES = {
   'meet-fox': {
-    title: '一位新朋友', objective: '和玫瑰旁的狐狸打個招呼',
-    clue: '牠抬起了頭，像是有話想告訴妳。',
+    title: '草叢裡的沙沙聲', objective: '小徑延伸到一張看日落的椅子旁。',
+    clue: '風掠過草尖，有一截白色尾巴一閃而過。也許這顆星上，還有別的旅人。',
     target: 'fox', focus: '靠近狐狸', marker: '狐狸 · 點擊交談', item: '隨身物品：空空的雙手',
   },
   'find-can': {
-    title: '狐狸的小請託', objective: '到小屋旁，找找那只水壺',
-    clue: '「玫瑰今天還沒喝水。小屋旁，應該有一只水壺。」',
+    title: '狐狸的小請託', objective: '遠處，藍綠色屋簷下亮著一盞小燈。',
+    clue: '「她有點渴了。我記得照顧花的人，總把一只舊水壺放在木屋外。妳願意找找看嗎？」',
     target: 'can', focus: '看看小屋', marker: '水壺 · 點擊拿起', item: '隨身物品：空空的雙手',
   },
   'fill-can': {
-    title: '帶上一點清晨', objective: '帶著水壺，到池邊的泉眼裝水',
-    clue: '水壺輕輕的。池邊傳來細細的流水聲。',
+    title: '帶上一點清晨', objective: '小路另一側，有水光在石頭之間晃動。',
+    clue: '水壺輕輕的。風停下來時，能聽見細細的流水聲。沿著岸邊，看看哪裡能盛起清泉。',
     target: 'spring', focus: '看看泉邊', marker: '泉眼 · 點擊裝水', item: '隨身物品：一只空水壺',
   },
   'water-rose': {
-    title: '回到她的身旁', objective: '把清泉，輕輕澆在玫瑰根旁',
-    clue: '水已經盛好了。那朵玫瑰，還在原來的地方等妳。',
+    title: '回到她的身旁', objective: '來時的路上，那抹紅色還在風裡。',
+    clue: '壺裡盛著清涼的水。回到玻璃罩旁，讓那朵安靜的花喝一點吧。',
     target: 'rose', focus: '回到玫瑰', marker: '玫瑰 · 點擊澆水', item: '隨身物品：裝滿清泉的水壺',
   },
   complete: {
@@ -69,8 +69,8 @@ export function questTargetLabel(current, target, translate = identity) {
 
 export function questFeedback(current, target, translate = identity) {
   if (target === 'fox' && current.stage !== 'meet-fox') return translate(questPage(current).clue);
-  if (target === 'rose' && !current.complete) return translate('玫瑰安靜地垂著花瓣。' + questPage(current).objective + '。');
+  if (target === 'rose' && !current.complete) return translate('玫瑰安靜地垂著花瓣。' + questPage(current).objective.replace(/[。！？]+$/, '') + '。');
   if (target === 'spring' && current.item === 'none') return translate('清泉很涼。也許待會能用得上。');
-  if (target === 'can' && current.stage === 'meet-fox') return translate('一只舊水壺放在小屋旁。先和這裡的新朋友打個招呼吧。');
+  if (target === 'can' && current.stage === 'meet-fox') return translate('壺身留著澆花的水痕。不知道這是誰的；也許附近的住客會知道。');
   return translate(questPage(current).clue);
 }

@@ -1,5 +1,5 @@
 {
-  "_readme": "目前六隻玩偶均為完整程序化模型。可選：models 使用禮盒索引 0–5 指定自備 GLB，例如 {\"1\":\"models/toy1.glb\"}。splat 僅供開發者將 GIFT_DEFS 的 toy 改為 splat 後使用。",
+  "_readme": "目前玩偶為本機程序建模，尚未使用外部 AI GLB。models 可用禮盒索引0–5指定自包含GLB，例如 {\"3\":{\"url\":\"models/owl.glb\",\"height\":0.5,\"yaw\":0}}。所有模型會嵌入離線HTML；發布前需通過 npm run check:models。工作室與遊戲共用模型。",
   "splat": null,
   "models": {}
 }

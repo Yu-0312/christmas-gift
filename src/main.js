@@ -12,13 +12,13 @@ import { buildCabin, animated, lights, ROOM, WIN } from './cabin.js';
 import { buildTree, reattachBells, bells } from './tree.js';
 import { buildBed } from './bed.js';
 import { createFX } from './fx.js';
-import { buildGifts, gifts, openGift, resetGifts, updateGifts, setToyPointMode, nearestGiftInReach } from './gifts.js';
+import { buildGifts, gifts, openGift, resetGifts, updateGifts, setToyPointMode } from './gifts.js';
 import { buildShip, SHIP, DOME } from './ship.js';
 import { buildRoof, ROOF } from './roof.js';
 import { buildRosePlanet, ROSE } from './roseplanet.js';
 import { Player } from './player.js';
-import { unlockAudio, setMuted, audio, sfxWhoosh, sfxWire, sfxPop, sfxChimeArp, sfxSoft, sfxBalloonPop, sfxHiss } from './audio.js';
-import { Director } from './director.js';
+import { unlockAudio, setMuted, audio, sfxWhoosh, sfxWire, sfxPop, sfxChimeArp, sfxSoft, sfxBalloonPop, sfxHiss, sfxStep } from './audio.js';
+import { PlanetWalker } from './planet-walk.js';
 import { tr, setLang, initLang, i18n, onLanguageChange } from './i18n.js';
 import { createQuestState, reduceQuest, questPage, questTargetLabel, questFeedback } from './quest.js';
 
@@ -152,6 +152,7 @@ async function init() {
 
   // player
   const player = new Player(camera, canvas);
+  const walker = new PlanetWalker({ camera, canvas, navigation: rosePlanet.navigation, isActive: () => app.atRose && !app.transition && !app.dialogueOpen, onStep: () => sfxStep(.45) });
   app.player = player;
   player.setLook(0, -0.04);
 
@@ -194,6 +195,7 @@ async function init() {
       while (o && !o.userData.interact) o = o.parent;
       if (!o || !o.userData.interact) continue;
       const ia = o.userData.interact;
+      if (!ia.floor && h.distance > (ia.reach ?? 2.3)) continue;
       if (!best) { if (ia.floor) return null; best = { obj: o, hit: h, pr: ia.priority ?? 1 }; continue; }
       // a closed gift (or other higher-priority target) behind an opened toy / the tree's soft hit volume still wins,
       // so toys that popped out of the front boxes never block the boxes behind them
@@ -212,20 +214,21 @@ async function init() {
   const winGlass = scene.getObjectByName('window-glass');
   function pickSpace(ndc) {
     roofRay.setFromCamera(ndc, camera);
-    const list = [...ship.roofTargets, winGlass, rosePlanet.ground, ...Object.values(rosePlanet.questTargets || {})].filter((o) => o && isShown(o));
+    roofRay.far = app.atRose ? rosePlanet.scale * 2.4 : 2000;
+    const list = (app.atRose ? [rosePlanet.ground, ...rosePlanet.occluders, ...Object.values(rosePlanet.questTargets), rosePlanet.prince, rosePlanet.returnBeacon] : [...ship.roofTargets, winGlass, rosePlanet.ground]).filter((o) => o && isShown(o));
     const hits = roofRay.intersectObjects(list, true).filter((h) => isShown(h.object));
     if (!hits.length) return null;
     const o = hits[0].object;
     let target = o;
     while (target && !target.userData.questKey) target = target.parent;
-    if (target?.userData.questKey) return app.atRose ? `quest:${target.userData.questKey}` : 'planet';
+    if (target?.userData.questKey) return app.atRose && inPlanetReach(target.userData.questKey) ? `quest:${target.userData.questKey}` : null;
     if (o === rosePlanet.ground) return app.atRose ? null : 'planet';
     if (o === winGlass) return 'window';
-    return 'roof';
+    return app.atRose ? null : 'roof';
   }
   const SPACE_LABEL = { roof: '點擊 · 降落到頂樓溫室', window: '點擊 · 穿過舷窗回到生活艙', planet: '點擊 · 前往那顆小小的星球' };
-  function pickRoof(ndc) { return pickSpace(ndc) === 'roof'; }
   function doClick(ndc) {
+    if (app.dialogueOpen) return;
     if (state.outside && !app.transition) {
       const k = pickSpace(ndc);
       if (k === 'roof') app.flyToRoof();
@@ -239,27 +242,32 @@ async function init() {
     if (r) r.obj.userData.interact.onClick?.(r.hit);
   }
   canvas.addEventListener('click', (e) => {
-    if (player.consumeDrag()) return; // it was a look-drag, not a click
-    if (!app.started || app.director.active) return;
+    if (walker.consumeDrag() || player.consumeDrag()) return; // it was a look-drag, not a click
+    if (!app.started || app.dialogueOpen) return;
     unlockAudio();
     if (player.locked) { if (app.held) { const r0 = pickAt(center); if (!r0 || r0.obj.userData.interact.priority === 0) { app.putDown(); return; } } doClick(center); return; }
     if (e.button !== 0) return;
     const rect = canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     // clicking an object interacts; clicking empty space drops straight back into free-roam (mouse-look)
-    if (state.outside) { if (orbit.moved < 6) doClick(ndc); return; }
+    if (state.outside) { if (app.atRose || orbit.moved < 6) doClick(ndc); return; }
     if (app.seated) { app.standUp(); return; }
     if (app.held) { const r0 = pickAt(ndc); if (!r0 || r0.obj.userData.interact.priority === 0) { app.putDown(); return; } }
     if (pickAt(ndc) || app.transition) doClick(ndc);
-    else player.requestLock();
   });
+  function planetLabel(target) {
+    if (target === 'beacon') return 'E · 呼喚飛船';
+    if (target === 'prince') return 'E · 和小王子聊聊';
+    return 'E · ' + questTargetLabel(questState, target).replace(/ · 點擊/g, ' · ');
+  }
   let hoverFrame = 0;
   function updateHover() {
     if (++hoverFrame % 2) return;
-    if (state.outside && !app.transition && !app.director.active && player.mouseIn) {
+    if (app.dialogueOpen) { hintEl.classList.remove('show'); return; }
+    if (state.outside && !app.transition && player.mouseIn) {
       const kind = pickSpace(player.mouse);
       if (kind) {
-        hintEl.textContent = tr(kind.startsWith('quest:') ? questTargetLabel(questState, kind.slice(6)) : SPACE_LABEL[kind]); hintEl.classList.add('show');
+        hintEl.textContent = tr(kind.startsWith('quest:') ? planetLabel(kind.slice(6)) : SPACE_LABEL[kind]); hintEl.classList.add('show');
         const rect = canvas.getBoundingClientRect();
         hintEl.style.left = `${rect.left + (player.mouse.x + 1) / 2 * rect.width}px`;
         hintEl.style.top = `${rect.top + (1 - player.mouse.y) / 2 * rect.height + 26}px`;
@@ -268,7 +276,7 @@ async function init() {
       return;
     }
     if (app.seated) { hintEl.textContent = tr('点击或按 WASD · 起身'); hintEl.classList.add('show'); const rect = canvas.getBoundingClientRect(); hintEl.style.left = `${rect.left + rect.width / 2}px`; hintEl.style.top = `${rect.top + rect.height - 70}px`; return; }
-    if (state.outside || app.transition || app.director.active || (!player.locked && !player.mouseIn)) { hintEl.classList.remove('show'); return; }
+    if (state.outside || app.transition || (!player.locked && !player.mouseIn)) { hintEl.classList.remove('show'); return; }
     const r = pickAt(player.locked ? center : player.mouse);
     if (r) {
       const ia = r.obj.userData.interact;
@@ -293,21 +301,22 @@ async function init() {
     orbit.phi = orbit.tPhi = Math.asin(clamp(d.y / orbit.radius, -1, 1));
   }
   app.orbit = orbit;
-  canvas.addEventListener('mousedown', (e) => { orbit.moved = 0; if (state.outside && !app.transition) { orbit.drag = true; orbit.lx = e.clientX; orbit.ly = e.clientY; } });
+  canvas.addEventListener('mousedown', (e) => { orbit.moved = 0; if (state.outside && !app.atRose && !app.transition) { orbit.drag = true; orbit.lx = e.clientX; orbit.ly = e.clientY; } });
   window.addEventListener('mouseup', () => { orbit.drag = false; });
   window.addEventListener('mousemove', (e) => {
-    if (!orbit.drag || !state.outside || app.transition) return;
+    if (!orbit.drag || !state.outside || app.atRose || app.transition) return;
     orbit.moved = (orbit.moved || 0) + Math.abs(e.clientX - orbit.lx) + Math.abs(e.clientY - orbit.ly);
     orbit.tTheta -= (e.clientX - orbit.lx) * 0.005; orbit.tPhi = clamp(orbit.tPhi + (e.clientY - orbit.ly) * 0.004, -1.3, 1.3);
     orbit.lx = e.clientX; orbit.ly = e.clientY;
   });
-  canvas.addEventListener('wheel', (e) => { if (state.outside) { orbit.tRadius = clamp(orbit.tRadius * (1 + Math.sign(e.deltaY) * 0.08), 18, 400); e.preventDefault(); } }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { if (state.outside && !app.atRose) { orbit.tRadius = clamp(orbit.tRadius * (1 + Math.sign(e.deltaY) * 0.08), 18, 400); e.preventDefault(); } }, { passive: false });
 
   app.transition = null;
   let saved = null;
   function lookQuat(from, to) { const m = new THREE.Matrix4().lookAt(from, to, new THREE.Vector3(0, 1, 0)); return new THREE.Quaternion().setFromRotationMatrix(m); }
   app.toggleOutside = (opts = {}) => {
     if (app.transition) return;
+    walker.leave(); player.keys.clear(); closeDialogue(); setJournal(false);
     app.atRose = false; roseMsg.classList.remove('show'); roseMsg.setAttribute('aria-hidden', 'true');
     if (app.seated) app.standUp();
     if (app.held) app.putDown();
@@ -368,6 +377,7 @@ async function init() {
   // ---------------- from open space: click the greenhouse to land on the rooftop deck ----------------
   app.flyToRoof = () => {
     if (app.transition || !state.outside) return;
+    walker.leave(); player.keys.clear(); closeDialogue(); setJournal(false);
     app.atRose = false; roseMsg.classList.remove('show'); roseMsg.setAttribute('aria-hidden', 'true');
     sfxWhoosh(3.2);
     const start = camera.position.clone();
@@ -398,139 +408,118 @@ async function init() {
   const questObjective = document.getElementById('quest-objective');
   const questClue = document.getElementById('quest-clue');
   const questItem = document.getElementById('quest-item');
-  const questFocusButton = document.getElementById('b-quest-focus');
   const questRestartButton = document.getElementById('b-quest-restart');
-  const questMarker = document.getElementById('quest-marker');
+  const journalButton = document.getElementById('b-journal');
   let questState = createQuestState();
   let questVisualStage = null;
+  let dialogueSource = null;
+  function setJournal(open) {
+    document.body.classList.toggle('journal-open', open);
+    journalButton.setAttribute('aria-expanded', String(open));
+    document.getElementById('planet-journal').hidden = !open;
+    if (open) journalButton.classList.remove('unread');
+  }
+  function renderDialogue() {
+    if (!dialogueSource) return;
+    document.getElementById('dialogue-speaker').textContent = tr(dialogueSource.speaker);
+    document.getElementById('dialogue-text').textContent = tr(dialogueSource.text);
+  }
+  function showDialogue(speaker, text) {
+    dialogueSource = { speaker, text }; renderDialogue();
+    app.dialogueOpen = true; player.keys.clear(); player.enabled = false;
+    document.getElementById('dialogue').hidden = false;
+    if (player.locked) document.exitPointerLock?.();
+    document.getElementById('b-dialogue-close').focus();
+  }
+  function closeDialogue() {
+    app.dialogueOpen = false; dialogueSource = null;
+    document.getElementById('dialogue').hidden = true;
+    player.enabled = true; player.keys.clear();
+  }
   function renderQuest() {
     const page = questPage(questState, tr);
     questTitle.textContent = page.title;
     questObjective.textContent = page.objective;
     questClue.textContent = page.clue;
     questItem.textContent = page.item;
-    questFocusButton.textContent = page.focus;
-    questRestartButton.hidden = questState.stage === 'meet-fox';
+    questRestartButton.hidden = !questState.complete;
     document.getElementById('planet-journal').dataset.stage = questState.stage;
     if (questVisualStage !== questState.stage) {
       rosePlanet.setQuestVisual?.(questState.stage);
+      if (questVisualStage !== null && !document.body.classList.contains('journal-open')) journalButton.classList.add('unread');
       questVisualStage = questState.stage;
     }
   }
-  // Expose an immutable snapshot for diagnostics, never the mutable quest state.
   app.getQuestState = () => ({ ...questState });
   app.resetQuest = () => {
-    if (app.transition || app.director.active || !app.atRose) return false;
+    if (app.transition || !app.atRose || !questState.complete) return false;
     questState = reduceQuest(questState, { type: 'reset' });
-    rosePlanet.resetQuest?.();
-    rosePlanet.setOpen?.(false);
-    if (!rosePlanet.setOpen && rosePlanet.isOpen()) rosePlanet.toggle();
-    roseMsg.classList.remove('show', 'out');
-    roseMsg.setAttribute('aria-hidden', 'true');
-    renderQuest(); sfxSoft();
-    app.flyToRose();
+    rosePlanet.resetQuest?.(); rosePlanet.setOpen?.(false);
+    roseMsg.classList.remove('show', 'out'); roseMsg.setAttribute('aria-hidden', 'true');
+    renderQuest(); sfxSoft(); setJournal(false);
+    fx.toast('新的旅程，從妳腳下繼續。');
     return true;
   };
-  function questPreset(key) {
-    const preset = rosePlanet.questFocus?.(key);
-    if (preset) return preset;
-    if (key === 'rose' && rosePlanet.focusRose) return rosePlanet.focusRose();
-    const hit = rosePlanet.questTargets?.[key];
-    if (!hit) return null;
-    const target = hit.getWorldPosition(new THREE.Vector3());
-    const S = rosePlanet.scale || 1;
-    const towardCamera = camera.position.clone().sub(target).normalize();
-    return { target, position: target.clone().addScaledVector(towardCamera, 4 * S).addScaledVector(rosePlanet.upDir, 1.2 * S) };
+  const reachPoint = new THREE.Vector3();
+  function inPlanetReach(target) {
+    const object = target === 'beacon' ? rosePlanet.returnBeacon : target === 'prince' ? rosePlanet.prince : rosePlanet.questTargets[target];
+    if (!object || !isShown(object)) return false;
+    object.getWorldPosition(reachPoint);
+    return walker.canReach(reachPoint, target === 'spring' ? 1.45 : 1.2);
   }
-  app.focusQuestTarget = (key = questPage(questState).target, done) => {
-    if (app.transition || !app.atRose || app.director.active) return false;
-    const preset = questPreset(key);
-    if (!preset) return false;
-    const start = camera.position.clone(), q0 = camera.quaternion.clone();
-    orbit.drag = false; player.keys.clear();
-    app.transition = {
-      t: 0, dur: 1.65,
-      update(u) {
-        const k = easeInOut(u);
-        camera.position.lerpVectors(start, preset.position, k);
-        camera.quaternion.copy(q0).slerp(lookQuat(camera.position, preset.target), k);
-      },
-      done() { orbit.target.copy(preset.target); setOrbitFromCamera(); done?.(); },
-    };
-    return true;
-  };
-  // A focus control only moves the camera. Each story step still requires an
-  // actual click on the fox, can, spring, or rose in the scene.
-  app.focusRose = () => app.focusQuestTarget('rose');
   app.interactQuest = (target) => {
-    if (!app.atRose || !state.outside || app.transition || app.director.active) return false;
-    const next = reduceQuest(questState, { type: 'interact', target });
+    if (!app.atRose || app.transition || app.dialogueOpen || !inPlanetReach(target)) return false;
+    if (target === 'beacon') { app.toggleOutside(); return true; }
+    if (target === 'prince') {
+      showDialogue('小王子', questState.complete ? '謝謝妳願意為她停留。今晚的星星，好像比昨天更溫柔了。' : '我喜歡慢慢走，這樣才不會錯過草叢裡的小小聲音。妳也聽見了嗎？');
+      return true;
+    }
+    const next = reduceQuest(questState, { type: 'interact', target, inReach: true });
     if (next === questState) {
-      if (questState.complete && target === 'rose') app.focusQuestTarget('rose', app.roseEgg);
-      else { fx.toast(questFeedback(questState, target)); sfxSoft(); }
+      if (questState.complete && target === 'rose') app.roseEgg();
+      else showDialogue(target === 'fox' ? '狐狸' : '旅途中的發現', questFeedback(questState, target));
       return false;
     }
-    questState = next;
+    questState = next; renderQuest();
     hintEl.textContent = ''; hintEl.classList.remove('show'); canvas.style.cursor = '';
-    // Resolve the preset before picking up the can hides its scene model.
-    const focused = app.focusQuestTarget(target, next.complete ? app.roseEgg : undefined);
-    renderQuest();
-    sfxChimeArp(next.item === 'water-can' ? 784 : 659, 0.04);
-    if (!next.complete) fx.toast(questPage(next).clue);
-    else if (!focused) app.roseEgg();
+    sfxChimeArp(next.item === 'water-can' ? 784 : 659, .04);
+    if (next.complete) app.roseEgg();
+    else if (target === 'fox') showDialogue('狐狸', questPage(next).clue);
+    else fx.toast(target === 'can' ? '提起水壺，裡面還是空的。手記記下了這個發現。' : '壺裡映著一小片星光。手記記下了這個發現。');
     return true;
   };
-  for (const [key, target] of Object.entries(rosePlanet.questTargets || {})) {
-    target.userData.questKey = key;
-    makeInteractive(target, null, () => app.interactQuest(key), { priority: 2, labelFn: () => questTargetLabel(questState, key) });
-  }
-  const markerPosition = new THREE.Vector3();
-  function updateQuestMarker() {
-    const page = questPage(questState);
-    const target = rosePlanet.questTargets?.[page.target];
-    if (!app.atRose || app.transition || questState.complete || !target || !isShown(target)) { questMarker.hidden = true; return; }
-    target.getWorldPosition(markerPosition);
-    const markerLift = page.target === 'rose' ? 0.5 : page.target === 'fox' ? 0.3 : 0.2;
-    markerPosition.addScaledVector(rosePlanet.upDir, markerLift * (rosePlanet.scale || 1));
-    markerPosition.project(camera);
-    if (markerPosition.z < -1 || markerPosition.z > 1 || Math.abs(markerPosition.x) > 0.9 || Math.abs(markerPosition.y) > 0.86) { questMarker.hidden = true; return; }
-    const rect = canvas.getBoundingClientRect();
-    questMarker.hidden = false;
-    questMarker.textContent = tr(page.marker);
-    questMarker.style.left = `${rect.left + (markerPosition.x + 1) * rect.width / 2}px`;
-    questMarker.style.top = `${rect.top + (1 - markerPosition.y) * rect.height / 2 - 18}px`;
-  }
-  renderQuest();
+  rosePlanet.prince.userData.questKey = 'prince';
+  rosePlanet.returnBeacon.userData.questKey = 'beacon';
+  renderQuest(); setJournal(false);
   app.atRose = false;
   app.flyToRose = () => {
-    if (app.transition || app.levelBusy || app.director.active) return;
-    roseMsg.classList.remove('show', 'out');
-    roseMsg.setAttribute('aria-hidden', 'true');
+    if (app.transition || app.levelBusy || app.atRose) return;
+    roseMsg.classList.remove('show', 'out'); roseMsg.setAttribute('aria-hidden', 'true');
+    closeDialogue(); setJournal(false);
     if (!state.outside) {
       app.toggleOutside();
       const finish = app.transition?.done;
       if (finish) app.transition.done = () => { finish(); app.flyToRose(); };
       return;
     }
-    sfxWhoosh(3.4);
-    const top = rosePlanet.worldTop();
-    const upd = rosePlanet.upDir.clone();
-    const side = new THREE.Vector3().crossVectors(upd, new THREE.Vector3(0, 1, 0.3)).normalize();
-    const S = rosePlanet.scale || 1;
-    const preset = rosePlanet.overview?.();
-    const endPos = preset?.position || top.clone().addScaledVector(upd, 7 * S).addScaledVector(side, 12 * S);
+    if (player.locked) document.exitPointerLock?.();
+    player.keys.clear(); orbit.drag = false;
+    const pose = walker.getSpawnPose();
     const start = camera.position.clone(), q0 = camera.quaternion.clone();
-    const curve = new THREE.CatmullRomCurve3([start, start.clone().lerp(endPos, 0.5).add(new THREE.Vector3(0, 12, 0)), endPos], false, 'centripetal');
-    const lookT = preset?.target || top.clone();
+    const midpoint = start.clone().lerp(pose.position, .5).add(new THREE.Vector3(0, 24, 0));
+    const approach = pose.position.clone().addScaledVector(pose.up, 22);
+    const curve = new THREE.CatmullRomCurve3([start, midpoint, approach, pose.position], false, 'centripetal');
+    sfxWhoosh(4.5);
     app.transition = {
-      t: 0, dur: 5.0, update(u) {
+      t: 0, dur: 4.5,
+      update(u) {
         const e = easeInOut(u); camera.position.copy(curve.getPointAt(e));
-        const q = lookQuat(camera.position, lookT); camera.quaternion.copy(u < 0.25 ? q0.clone().slerp(q, u / 0.25) : q);
+        camera.quaternion.copy(q0).slerp(pose.quaternion, e);
       },
       done() {
-        orbit.target.copy(lookT); setOrbitFromCamera(); app.atRose = true;
+        app.atRose = true; walker.enter(); player.keys.clear();
         document.body.classList.add('at-rose'); renderQuest();
-        fx.toast(questState.stage === 'meet-fox' ? '風很輕。玫瑰旁的狐狸，好像在等妳。' : '又回到這顆星了。手記替妳記著上一次的約定。');
+        fx.toast('鞋底碰到了柔軟的草。沿著小徑，慢慢走走吧。');
       },
     };
   };
@@ -686,55 +675,23 @@ async function init() {
     if (state.zeroG) { state.zeroG = false; }
     fx.toast('🎁 已重置 · 6 个盲盒重新包好啦');
   };
-  app.openNext = () => {
-    const g = nearestGiftInReach();
-    if (g) openGift(g, fx);
-    else fx.toast('6 个盲盒都拆开啦 · 按 R 或「重置」重新包好');
-  };
-  app.openGift = (i) => openGift(gifts[i], fx);
-  app.gifts = gifts; app.bells = bells; app.tree = tree; app.bed = bed;
-  app.showGifts = () => {
-    if (app.transition || app.levelBusy || app.director.active) return;
-    if (state.outside) {
-      app.toggleOutside();
-      const finish = app.transition?.done;
-      if (finish) app.transition.done = () => { finish(); app.showGifts(); };
-      return;
-    }
-    if (app.seated) app.standUp();
-    if (app.held) app.putDown();
-    if (player.locked) document.exitPointerLock?.();
-    if (state.zeroG) fx.toggleZeroG();
-    player.level = 0; player.floorY = 0; player.crouch = true; player.eye = 0.78;
-    const photoZ = camera.aspect < 1.25 ? 2.4 : 1.3;
-    player.pos.set(0.95, 0, photoZ); player.vel.set(0, 0, 0); player.keys.clear();
-    camera.position.set(0.95, 0.78, photoZ); player.lookAt(new THREE.Vector3(0.95, 0.32, -1.6));
-    const revealId = app.giftRevealId = (app.giftRevealId || 0) + 1;
-    gifts.forEach((g, i) => setTimeout(() => { if (app.giftRevealId === revealId && app.started && !state.outside) openGift(g, fx); }, i * 250));
-    fx.toast('给依依的小伙伴 · 点玩偶抱起来 · C 站起来');
-  };
-
   // ---------------- keyboard ----------------
   window.addEventListener('keydown', (e) => {
     if (!app.started) return;
-    if (e.code === 'Escape' && app.director.active) { app.director.stop(); return; }
-    if (app.director.active) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
     unlockAudio();
     player.keys.add(e.code);
     if (app.seated && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Escape'].includes(e.code)) { e.preventDefault(); app.standUp(); return; }
     if (e.repeat) return;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+    if (app.dialogueOpen) { player.keys.clear(); if (e.code === 'Escape' || e.code === 'KeyE') closeDialogue(); return; }
     switch (e.code) {
-      case 'Space': e.preventDefault(); app.openNext(); break;
-      case 'KeyG': fx.toggleZeroG(); break;
-      case 'KeyV': app.toggleOutside(); break;
+      case 'KeyE': e.preventDefault(); doClick(player.locked || !player.mouseIn ? center : player.mouse); break;
+      case 'KeyG': if (!state.outside) fx.toggleZeroG(); break;
       case 'KeyF': if (!state.outside) player.toggleLock(); break;
-      case 'KeyC': player.toggleCrouch(); break;
-      case 'KeyH': document.body.classList.toggle('hideui'); break;
-      case 'KeyT': app.goLevel(player.level ? 0 : 1); break;
-      case 'KeyP': app.flyToRose(); break;
-      case 'KeyB': app.showGifts(); break;
-      case 'KeyR': app.resetAll(); break;
+      case 'KeyC': if (!state.outside) player.toggleCrouch(); break;
+      case 'KeyN': if (app.atRose) setJournal(!document.body.classList.contains('journal-open')); break;
+      case 'Escape': setJournal(false); document.body.classList.remove('showhelp'); document.getElementById('b-help').setAttribute('aria-expanded', 'false'); break;
       default: break;
     }
   });
@@ -743,31 +700,24 @@ async function init() {
 
   // ---------------- UI buttons ----------------
   const bind = (id, fn) => document.getElementById(id)?.addEventListener('click', (e) => { unlockAudio(); fn(e); e.currentTarget.blur(); });
-  bind('b-out', () => app.toggleOutside());
-  bind('b-zero', () => fx.toggleZeroG());
-  bind('b-roof', () => app.goLevel(player.level ? 0 : 1));
-  bind('b-gifts', () => app.showGifts());
-  bind('b-planet', () => app.flyToRose());
-  bind('b-quest-focus', () => app.focusQuestTarget());
+  bind('b-zero', () => { if (!state.outside) fx.toggleZeroG(); });
+  bind('b-journal', () => setJournal(!document.body.classList.contains('journal-open')));
+  bind('b-journal-close', () => setJournal(false));
   bind('b-quest-restart', () => app.resetQuest());
-  bind('b-rose-wide', () => app.flyToRose());
-  bind('b-reset', () => app.resetAll());
-  bind('b-d916', () => app.director.play('9:16'));
-  bind('b-d169', () => app.director.play('16:9'));
-  bind('b-hide', () => document.body.classList.toggle('hideui'));
+  bind('b-dialogue-close', closeDialogue);
   function renderAudioControl() {
     const button = document.getElementById('b-mute');
-    button.textContent = audio.muted ? '🔇' : '🔊';
+    button.textContent = tr(audio.muted ? '聲音：關' : '聲音：開');
     button.title = tr(audio.muted ? '開啟聲音' : '關閉聲音');
     button.setAttribute('aria-label', tr('聲音'));
     button.setAttribute('aria-pressed', String(!audio.muted));
   }
   renderAudioControl();
   bind('b-mute', () => { setMuted(!audio.muted); renderAudioControl(); });
-  bind('b-help', () => document.body.classList.toggle('showhelp'));
+  bind('b-help', () => { const open = document.body.classList.toggle('showhelp'); document.getElementById('b-help').setAttribute('aria-expanded', String(open)); });
   onLanguageChange(() => {
     renderQuest();
-    updateQuestMarker();
+    renderDialogue();
     renderAudioControl();
     // Hover text is regenerated from the current hit on the next frame. Clear
     // the old label immediately, including when a camera move pauses picking.
@@ -777,7 +727,6 @@ async function init() {
   });
   document.querySelectorAll('button').forEach((b) => b.addEventListener('mouseup', () => b.blur()));
 
-  app.director = new Director(app);
 
   // ---------------- warm-up: compile shaders before the first visible frame ----------------
   setLoad(0.86, '预编译着色器…'); await nextFrame();
@@ -796,14 +745,13 @@ async function init() {
     state.time += dt; const t = state.time;
     frameNo++;
     // camera control
-    if (app.director.active) app.director.update(dt);
     if (app.transition) {
       app.transition.t += dt / app.transition.dur;
       const u = Math.min(1, app.transition.t);
       app.transition.update(u);
       if (u >= 1) { const tr = app.transition; app.transition = null; tr.done(); }
-    } else if (app.director.active) {
-      // camera driven by director
+    } else if (app.atRose) {
+      walker.update(dt, player.keys);
     } else if (state.outside) {
       // free fly: WASD move target, Q/Z up/down, drag orbit, wheel zoom
       const k = player.keys;
@@ -816,7 +764,6 @@ async function init() {
       if (k.has('KeyD') || k.has('ArrowRight')) orbit.target.addScaledVector(right, sp);
       if (k.has('KeyQ')) orbit.target.y += sp;
       if (k.has('KeyZ')) orbit.target.y -= sp;
-      if (!orbit.drag && !app.director.active && !app.atRose) orbit.tTheta += dt * 0.025;
       const kk = 1 - Math.exp(-dt * 6);
       orbit.theta += (orbit.tTheta - orbit.theta) * kk; orbit.phi += (orbit.tPhi - orbit.phi) * kk; orbit.radius += (orbit.tRadius - orbit.radius) * kk;
       camera.position.set(
@@ -849,24 +796,29 @@ async function init() {
     // shadows only when something moved
     if (state.shadowDirty) { renderer.shadowMap.needsUpdate = true; state.shadowDirty = false; }
     updateHover();
-    updateQuestMarker();
-    questFocusButton.disabled = !!app.transition;
     questRestartButton.disabled = !!app.transition;
     document.body.classList.toggle('at-rose', !!app.atRose);
+    document.getElementById('b-zero').hidden = state.outside;
+    document.body.classList.toggle('outside', state.outside && !app.atRose);
     composer.render(dt);
     // fps
     fpsAcc += dt; fpsN++;
     if (fpsAcc > 0.5) { fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps`; fpsAcc = 0; fpsN = 0; }
   }
   setLoad(1, '准备就绪');
-  renderer.setAnimationLoop(frame);
+  const resumeRendering = () => {
+    clock.getDelta();
+    renderer.setAnimationLoop(document.hidden ? null : frame);
+  };
+  document.addEventListener('visibilitychange', resumeRendering);
+  resumeRendering();
   document.getElementById('loader').classList.add('ready');
   const startBtn = document.getElementById('start');
   startBtn.addEventListener('click', () => {
     unlockAudio(); app.started = true;
     document.getElementById('loader').classList.add('gone');
     startBtn.blur();
-    fx.toast('依依，聖誕快樂 · B 看玩偶合照 · P 開始星間旅行');
+    fx.toast('依依，聖誕快樂。這裡的每個小物，都可以走近看看。');
   });
   window.__ready = true;
 }

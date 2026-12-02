@@ -64,7 +64,6 @@ body.locked #cross{opacity:1}
 @media (prefers-reduced-motion:reduce){#forever.show .word{animation:none;clip-path:none;-webkit-clip-path:none}#forever.show .line{animation:none;width:min(520px,60vw)}}
 @keyframes flash{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
 body.hideui .topbar,body.hideui .legend,body.hideui #fps,body.hideui #hint,body.hideui #toast{opacity:0!important;pointer-events:none}
-body.demo .topbar,body.demo .legend,body.demo #fps,body.demo #hint{opacity:0!important;pointer-events:none}
 body.wire #stage{background:#000}
 #loader{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,#2a170b 0%,#0b0604 55%,#030201 100%);transition:opacity .8s}
 #loader.gone{opacity:0;pointer-events:none}
@@ -99,73 +98,55 @@ body:not(.showhelp) .utility{display:none}
 .card{width:min(620px,calc(100vw - 32px))}.card h1{font-weight:500;font-family:"Songti TC","Noto Serif TC",serif;line-height:1.45;font-size:clamp(28px,5vw,42px)}
 .card .sub{font-size:12px;letter-spacing:.2em;margin:12px 0 28px}.tips,#loadmsg{font-size:14px;line-height:1.8;color:#c0aa8e}
 #start:focus-visible{outline:2px solid #ffe2bd;outline-offset:5px}#loader.gone{visibility:hidden;transition:opacity .8s,visibility 0s .8s}
-.planet-actions{display:none;position:fixed;bottom:24px;left:24px;z-index:22;width:min(352px,calc(100vw - 48px));padding:19px 20px 15px;border-radius:16px;background:rgba(20,24,23,.88);border:1px solid rgba(219,194,143,.33);backdrop-filter:blur(12px);box-shadow:0 12px 40px rgba(0,0,0,.16)}
-body.at-rose .planet-actions{display:block}body.at-rose .legend{display:none}
-.journal-eyebrow{margin:0 0 9px;font:10px/1.2 Georgia,serif;letter-spacing:.2em;color:#baa98a;display:flex;justify-content:space-between}
-.planet-actions h2{font:500 18px/1.45 "Songti TC",serif;color:#f3e4c7;margin:0 0 7px}
-#quest-objective{font-size:14px;line-height:1.6;color:#f1e6d1;margin:0 0 5px}
-#quest-clue{font-size:12px;line-height:1.75;color:#b7beb0;margin:0 0 12px}
-#quest-item{font-size:11px;line-height:1.5;color:#d8c497;margin:0 0 12px;padding-top:10px;border-top:1px solid rgba(211,188,144,.18)}
-.quest-controls{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
-.planet-actions button{cursor:pointer;border:1px solid #a28d67;border-radius:8px;background:#594832;color:#fff1d7;padding:9px 12px;min-height:36px;font:500 12px system-ui}
-.planet-actions button.secondary{background:transparent;border-color:rgba(187,172,143,.3);color:#cfccb9}
-.planet-actions button:focus-visible{outline:2px solid #ffe2bd;outline-offset:3px}
-.planet-actions button:disabled{opacity:.5;cursor:wait}
-#b-quest-restart{background:transparent;border:0;color:#aaae9f;font-size:11px;padding:0;min-height:28px;margin-top:8px}
-.journal-help{font-size:10px;line-height:1.6;color:#8f9b92;margin:11px 0 0}
-#quest-marker{position:fixed;z-index:21;pointer-events:none;transform:translate(-50%,-100%);padding:7px 11px;border:1px solid rgba(242,217,160,.58);border-radius:18px;background:rgba(25,31,27,.83);color:#f7e5bc;font-size:12px;white-space:nowrap;box-shadow:0 0 18px rgba(229,194,115,.12)}
-#quest-marker::after{content:"";position:absolute;width:6px;height:6px;left:calc(50% - 3px);bottom:-12px;border-radius:50%;background:#f2d9a0;box-shadow:0 0 9px #e5c273}
-#quest-marker[hidden],#b-quest-restart[hidden]{display:none}
-#rosemsg{top:16%;width:min(92vw,850px)}#rosemsg .word{font-size:clamp(30px,5.2vw,65px)}#rosemsg .dedication{display:block;margin-top:18px;font:400 clamp(14px,2vw,18px)/1.8 "Songti TC",serif;letter-spacing:.12em;color:#ffe8ce;opacity:0;transition:opacity 1s 2.8s}#rosemsg.show .dedication{opacity:1}
-body.hideui .planet-actions,body.demo .planet-actions,body.hideui #quest-marker,body.demo #quest-marker{display:none}
-@media(max-width:760px){.topbar{width:calc(100vw - 20px);gap:4px;padding:5px}.topbar button{font-size:13px;padding:9px 10px;min-height:40px}.card{padding:24px 20px}.card .sub{letter-spacing:.12em}.tips{font-size:13px}#toast{white-space:normal;width:max-content;max-width:90vw;text-align:center}#rosemsg{top:20%}}
-@media(max-width:760px){.planet-actions{left:12px;bottom:12px;width:calc(100vw - 24px);padding:13px 15px}.journal-eyebrow{margin-bottom:6px}.planet-actions h2{font-size:16px}#quest-clue{margin-bottom:8px}#quest-item{padding-top:7px;margin-bottom:8px}.journal-help{margin-top:7px}.planet-actions[data-stage=complete] #quest-clue{display:none}}
+/* An unobtrusive travel notebook; clues never take over the camera. */
+.topbar{top:20px;left:auto;right:22px;transform:none;border-color:rgba(221,197,159,.18);background:rgba(28,25,23,.62);border-radius:24px;padding:4px 6px;gap:3px;backdrop-filter:blur(18px)}
+.topbar button{min-height:44px;padding:10px 13px;border:0;background:transparent;border-radius:18px;color:#f3e9d8;font-size:12px}
+.topbar button:hover{background:rgba(210,180,130,.13)}
+.topbar .toolbar-langs{border:0;border-left:1px solid #b9a58944;border-radius:0;padding:0 5px;margin:0}
+.topbar .toolbar-langs button{min-height:44px;padding:8px 11px;border-radius:18px}
+.topbar .toolbar-langs button.on{background:#a98b5a44}
+#fps{display:none}
+.legend{left:50%;transform:translateX(-50%);bottom:20px;display:flex;gap:12px;padding:0;border:0;background:none;backdrop-filter:none;max-width:90vw;font-size:12px;line-height:1.5;color:#ebdfc9bb;text-shadow:0 1px 6px #000;white-space:nowrap}
+.legend i{font-style:normal;opacity:.4}
+body.at-rose .legend{display:flex}
+.controls-help{display:none;position:fixed;z-index:29;right:22px;top:80px;width:min(360px,calc(100vw - 44px));padding:24px;border-radius:18px;background:rgba(31,29,26,.96);border:1px solid #c5ae7944;box-shadow:0 15px 45px #0005}
+body.showhelp .controls-help{display:block}.help-heading{font:18px/1.5 "Songti TC",serif;margin:0 0 20px;color:#f4e3be}.controls-help dl{margin:0}.controls-help dl div{display:flex;gap:16px;padding:11px 0;border-bottom:1px solid #c5ae791c}.controls-help dt{min-width:90px;font:12px/1.7 ui-monospace,monospace;color:#ddc79f}.controls-help dd{margin:0;font-size:13px;line-height:1.7;color:#d0cdc4}.help-note,.space-help{font-size:13px;line-height:1.8;margin:20px 0 0;color:#c2b7a1}.space-help{display:none}body.outside .space-help{display:block}
+.journal-tab{position:fixed;z-index:24;left:24px;bottom:24px;display:none;align-items:center;gap:15px;padding:13px 18px;border:1px solid #d7c49a55;border-radius:14px;background:#202a25de;color:#f0e2c2;cursor:pointer;backdrop-filter:blur(16px);min-height:58px;box-shadow:0 6px 26px #0002;text-align:left}
+body.at-rose .journal-tab{display:flex}.journal-tab small{display:block;font:9px/1.5 Georgia,serif;letter-spacing:.24em;color:#b8a989}.journal-tab span{font:14px/1.6 "Songti TC",serif}.journal-tab .journal-star{font-size:29px;line-height:1;color:#d4b979}.journal-tab kbd{font:10px ui-monospace;border:1px solid #bbad8666;border-radius:4px;padding:2px 4px;color:#bead86;margin-left:4px}.new-note{display:none;width:5px;height:5px;border-radius:50%;background:#e9cc8c}.unread .new-note{display:block}
+.planet-actions{display:none;position:fixed;bottom:100px;left:24px;z-index:24;width:min(350px,calc(100vw - 48px));padding:24px 26px 20px;border-radius:17px;background:rgba(239,231,209,.97);border:1px solid #f7edce;box-shadow:0 18px 50px #0003;color:#514b3b}
+body.at-rose.journal-open .planet-actions{display:block}.planet-actions[hidden]{display:none!important}.journal-heading{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:18px}.journal-eyebrow{margin:0;font:10px/1.5 Georgia,serif;letter-spacing:.15em;color:#83775c}.planet-actions button{border:0;background:none;color:#756a52;cursor:pointer;padding:8px;min-height:40px;font:12px system-ui}.planet-actions h2{font:500 23px/1.5 "Songti TC",serif;color:#454e3b;margin:0 0 14px}#quest-objective{font-size:14px;line-height:1.85;margin:0 0 13px;color:#68624e}#quest-clue{font:15px/1.9 "Songti TC",serif;color:#4b5043;margin:0 0 21px}#quest-item{font-size:12px;line-height:1.7;color:#857455;border-top:1px solid #ac987244;padding-top:15px;margin:0}.journal-help{font:11px/1.8 "Songti TC",serif;color:#8c806b;margin:16px 0 0}#b-quest-restart{margin-top:12px;text-decoration:underline;text-underline-offset:4px}#b-quest-restart[hidden]{display:none}
+#dialogue{position:fixed;z-index:35;left:50%;bottom:70px;transform:translateX(-50%);width:min(620px,calc(100vw - 48px));padding:24px 30px 19px;border:1px solid #cfbc8f66;border-radius:16px;background:rgba(29,34,29,.95);backdrop-filter:blur(20px);box-shadow:0 18px 60px #0004}#dialogue[hidden]{display:none}#dialogue-speaker{font:12px/1.5 system-ui;color:#c8b586;letter-spacing:.22em;margin:0 0 13px}#dialogue-text{font:18px/1.85 "Songti TC",serif;color:#f2ead7;margin:0 0 15px}#b-dialogue-close{display:block;margin-left:auto;border:0;background:none;color:#cbbd9b;font:12px/1.4 system-ui;min-height:40px;padding:9px 0 9px 16px;cursor:pointer}#b-dialogue-close kbd{margin-left:10px;opacity:.55}button:focus-visible{outline:2px solid #d0aa64;outline-offset:4px}
+#hint{max-width:calc(100vw - 40px);font-size:13px;padding:10px 16px;border-color:#e9d5a244;background:#232a24e8;box-shadow:0 5px 20px #0003;letter-spacing:.02em}
+#toast{white-space:normal;width:max-content;max-width:min(600px,90vw);text-align:center;font:15px/1.7 "Songti TC",serif;border:0;background:#23241fe8;bottom:95px;box-shadow:0 8px 35px #0003}
+#rosemsg{top:14%;width:min(92vw,850px)}#rosemsg .word{font-size:clamp(30px,5.2vw,65px)}#rosemsg .dedication{display:block;margin-top:18px;font:400 clamp(14px,2vw,18px)/1.8 "Songti TC",serif;letter-spacing:.12em;color:#ffe8ce;opacity:0;transition:opacity 1s 2.8s}#rosemsg.show .dedication{opacity:1}
+@media(max-width:760px){.topbar{top:12px;right:12px;max-width:calc(100vw - 24px)}.topbar button{padding:9px 10px}.controls-help{right:12px;top:74px}.card{padding:24px 20px}.card .sub{letter-spacing:.12em}.tips{font-size:13px}.journal-tab{left:12px;bottom:48px}.planet-actions{left:12px;bottom:126px;width:calc(100vw - 24px);max-height:calc(100vh - 220px);overflow:auto;padding:20px}.legend{gap:6px;font-size:10px;bottom:15px}#dialogue{bottom:120px;padding:20px}#dialogue-text{font-size:16px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}.topbar button,#loader,#hint,#toast{transition:none}#rosemsg .dedication{transition:none}}
 </style>
 </head>
 <body>
 <div id="stage"><canvas id="c" tabindex="0" aria-label="聖誕飛船與星球探索場景"></canvas></div>
-<div class="topbar" id="topbar" role="toolbar" aria-label="星際聖誕夜操作">
-  <button id="b-gifts" title="拆開六個禮物，蹲下來看小夥伴">玩偶合照<kbd>B</kbd></button>
-  <button id="b-out" title="穿过舷窗飞到舱外">舱外<kbd>V</kbd></button>
-  <button id="b-zero" title="全舱失重">失重<kbd>G</kbd></button>
-  <button id="b-roof" title="去顶楼温室 / 回到生活舱">顶楼<kbd>T</kbd></button>
-  <button id="b-planet" title="去那顆小小的星球走走">星間旅行<kbd>P</kbd></button>
-  <button class="utility" id="b-reset" title="重新包好全部礼盒">重置<kbd>R</kbd></button>
-  <button id="b-d916" class="dir utility">直式演示</button>
-  <button id="b-d169" class="dir utility">橫式演示</button>
-  <button class="utility" id="b-hide" title="隐藏全部 UI">隐藏<kbd>H</kbd></button>
-  <button id="b-mute" title="声音" aria-label="開關音樂">🔊</button>
+<div class="topbar" id="topbar" role="toolbar" aria-label="旅途設定">
+  <button id="b-zero" title="開關船艙失重">失重 <kbd>G</kbd></button>
+  <button id="b-mute" title="聲音" aria-label="開關聲音">聲音：開</button>
   <div class="langs toolbar-langs" role="group" aria-label="語言"><button data-lang="zh-CN" data-notr aria-pressed="false">简体</button><button data-lang="zh-TW" data-notr aria-pressed="true">繁體</button></div>
-  <button id="b-help" title="更多按键" aria-label="更多操作">選單</button>
+  <button id="b-help" title="查看基本操作" aria-controls="controls-help" aria-expanded="false">操作</button>
 </div>
-<section class="planet-actions" id="planet-journal" aria-label="星間手記">
-  <p class="journal-eyebrow"><span>B · 612</span><span>星間手記</span></p>
-  <div aria-live="polite" aria-atomic="true">
-    <h2 id="quest-title"></h2>
-    <p id="quest-objective"></p>
-    <p id="quest-clue"></p>
-    <p id="quest-item"></p>
-  </div>
-  <div class="quest-controls"><button id="b-quest-focus" title="移動視角，看看手記裡提到的地方"></button><button class="secondary" id="b-rose-wide">星球全景</button></div>
-  <button id="b-quest-restart" hidden>重新探索</button>
-  <p class="journal-help">拖動畫面環繞 · 點場景物件互動 · V 回船艙</p>
+<aside id="controls-help" class="controls-help" aria-label="基本操作">
+  <p class="help-heading">慢慢走，也慢慢發現</p>
+  <dl><div><dt>W A S D</dt><dd>行走；Shift 快走</dd></div><div><dt>拖曳畫面</dt><dd>環顧四周；J L I K 也能轉頭</dd></div><div><dt>E ／ 點擊</dt><dd>走近物品或角色，再互動</dd></div><div><dt>C ／ F</dt><dd>船艙內蹲下／沉浸環顧</dd></div><div><dt>N</dt><dd>在星球上翻開手記</dd></div></dl>
+  <p class="help-note">有些邀請藏在物件裡。留意微光、門把和身邊的小動靜。</p>
+  <p class="space-help">艙外：拖曳與滾輪環顧；WASD 移動，Q／Z 升降。點選想靠近的地方。</p>
+</aside>
+<button id="b-journal" class="journal-tab" aria-controls="planet-journal" aria-expanded="false"><span class="journal-star" aria-hidden="true">✧</span><span><small>B · 612</small>星間手記</span><span class="new-note" aria-hidden="true"></span><kbd>N</kbd></button>
+<section class="planet-actions" id="planet-journal" aria-label="星間手記" hidden>
+  <div class="journal-heading"><p class="journal-eyebrow">B · 612 — 旅途拾記</p><button id="b-journal-close" aria-label="收起手記">收起</button></div>
+  <div aria-live="polite" aria-atomic="true"><h2 id="quest-title"></h2><p id="quest-objective"></p><p id="quest-clue"></p><p id="quest-item"></p></div>
+  <button id="b-quest-restart" hidden>再走一段新的旅程</button>
+  <p class="journal-help">風景不會催妳。想去哪裡，就慢慢走過去。</p>
 </section>
-<div id="quest-marker" hidden aria-hidden="true"></div>
-<div id="fps">— fps</div>
-<div class="legend">
-  <div><b>WASD</b>漫步 · Shift 快走 · C 下蹲</div>
-  <div><b>拖動畫面</b>環顧 · 點物件互動 · F 沉浸漫遊</div>
-  <div><b>B / P</b>玩偶合照 / 星間旅行</div>
-  <div><b>Space</b>依次拆盒（拆完再按重置）</div>
-  <div class="more"><b>J / L</b>键盘左右转头 · <b>I / K</b>抬头低头</div>
-  <div class="more"><b>F</b>沉浸漫遊 · Esc 釋放滑鼠</div>
-  <div class="more"><b>V</b>穿窗出舱 · 舱外拖拽绕飞 · WASD+Q/Z 飞行</div>
-  <div class="more"><b>G</b>失重 · <b>T</b>顶楼温室 · <b>H</b>隐藏 UI · <b>R</b>重置</div>
-  <div class="more"><b>舱外</b>点顶楼温室降落 · 点舷窗回生活舱 · 点玫瑰星球飞过去</div>
-  <div class="more"><b>礼物</b>点击或 Space 拆开 · 点玩偶抱起来 · 再点放下</div>
-  <div class="more"><b>点击</b>礼盒 / 糖珠 / 树 / 树顶星 / 被子 / 床尾被角 / 圣诞袜 / 气球 / 抽屉 / 舱门手轮（上顶楼）/ 唱片机 / 舷窗</div>
-</div>
+<div id="dialogue" role="dialog" aria-modal="false" aria-labelledby="dialogue-speaker" aria-describedby="dialogue-text" hidden><p id="dialogue-speaker"></p><p id="dialogue-text"></p><button id="b-dialogue-close">繼續探索 <kbd>Esc</kbd></button></div>
+<div class="legend"><span>WASD 漫步</span><i>·</i><span>拖曳環顧</span><i>·</i><span>走近後 E 或點擊互動</span></div>
+<div id="fps" aria-hidden="true"></div>
 <div id="cross"></div>
 <div id="hint"></div>
 <div id="toast"></div>
@@ -182,7 +163,7 @@ body.hideui .planet-actions,body.demo .planet-actions,body.hideui #quest-marker,
     <div class="bar"><div id="loadbar"></div></div>
     <div id="loadmsg">加载中…</div>
     <button id="start">開啟我們的聖誕夜</button>
-    <div class="tips">建议佩戴耳机 · 桌面端浏览器体验最佳<br>拖動畫面環顧，WASD 行走，點物件互動<br>按 B 看玩偶合照，按 P 去那顆小小的星球走走</div>
+    <div class="tips">建议佩戴耳机 · 桌面端浏览器体验最佳<br>WASD 漫步 · 拖曳環顧 · 走近後按 E 或點擊<br>不必急著完成什麼，驚喜藏在妳願意停留的地方</div>
   </div>
 </div>
 <script type="module" src="/src/main.js"></script>

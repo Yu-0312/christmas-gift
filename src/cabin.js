@@ -59,6 +59,32 @@ function scaleUV(geo, su, sv = su) {
   return geo;
 }
 
+// A sewn cushion has broad, softly crowned faces, rather than a flat box with
+// round corners. Transform the existing smooth normals with the deformation.
+function cushionGeometry(w, h, d, puff = .025) {
+  const geo = rbox(w, h, d, Math.min(w, h, d) * .44, 5);
+  const p = geo.attributes.position, n = geo.attributes.normal, normal = new THREE.Vector3();
+  const k = 2 * puff / h;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const ax = Math.max(0, 1 - (2*x/w)**2), az = Math.max(0, 1 - (2*z/d)**2);
+    const fx = ax**1.5, fz = az**1.5, stretch = 1 + k*fx*fz;
+    const dx = y*k*(-12*x/w**2)*Math.sqrt(ax)*fz;
+    const dz = y*k*(-12*z/d**2)*Math.sqrt(az)*fx;
+    const ny = n.getY(i) / stretch;
+    normal.set(n.getX(i)-dx*ny, ny, n.getZ(i)-dz*ny).normalize();
+    p.setY(i, y*stretch); n.setXYZ(i, normal.x, normal.y, normal.z);
+  }
+  return geo;
+}
+
+function cushionPiping(w, d, radius, thickness = .0035) {
+  const points = roundedRectPath(w, d, radius).getSpacedPoints(80);
+  points.pop();
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(p.x, 0, p.y)), true);
+  return new THREE.TubeGeometry(curve, 96, thickness, 5, true);
+}
+
 export const animated = []; // functions(dt, t)
 export const lights = {};
 
@@ -273,6 +299,23 @@ function buildConsole(room, B) {
     s.position.set(x, 0, 0.04); slope.add(s); screens.push([tex, kind]);
   }
   animated.push({ every: 0.2, acc: 0, fn: (t) => screens.forEach(([tx, k]) => { drawScreen(tx.userData.ctx, 256, 96, k, t * 0.8); tx.needsUpdate = true; }) });
+  // Discover a destination on the physical console, instead of a travel menu.
+  const astrolabe = new THREE.Group(); astrolabe.position.set(0, 0, .07); slope.add(astrolabe);
+  mesh(new THREE.CylinderGeometry(.25, .28, .045, 40), M.copper, 0, 0, 0, astrolabe).rotation.x = Math.PI / 2;
+  const chartTex = canvasTex(256, 256, (g) => {
+    g.fillStyle = '#172c30'; g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = '#b9a278'; g.lineWidth = 1;
+    for (const r of [57, 86, 112]) { g.beginPath(); g.arc(128,128,r,0,Math.PI*2); g.stroke(); }
+    for (let i=0;i<28;i++) { const a=i*2.399,r=45+(i*17%60); g.fillStyle='#efe2b3';g.beginPath();g.arc(128+Math.cos(a)*r,128+Math.sin(a)*r,i%5===0?2:1,0,7);g.fill(); }
+    g.fillStyle='#f1dfb1';g.textAlign='center';g.font='18px Georgia';g.fillText('B · 612',128,225);
+  });
+  mesh(new THREE.CircleGeometry(.237,48),new THREE.MeshBasicMaterial({map:chartTex}),0,0,.025,astrolabe);
+  const globe = new THREE.Group(); globe.position.z=.16;astrolabe.add(globe);
+  mesh(new THREE.SphereGeometry(.105,32,24),new THREE.MeshStandardMaterial({color:0x7eaf94,roughness:.85,emissive:0x27483a,emissiveIntensity:.45}),0,0,0,globe);
+  const arc=mesh(new THREE.TorusGeometry(.16,.006,6,64),M.copper,0,0,0,globe);arc.rotation.x=.5;arc.rotation.y=.35;
+  const chartHit=mesh(new THREE.SphereGeometry(.27,12,10),new THREE.MeshBasicMaterial({visible:false}),0,0,.1,astrolabe);
+  makeInteractive(chartHit,'星圖 · 有一顆星正在等妳',()=>window.__app?.flyToRose());
+  animated.push({fn:(t)=>{globe.rotation.y=t*.15;globe.position.z=.16+Math.sin(t*.8)*.008;}});
   // knobs
   for (let i = 0; i < 5; i++) {
     const x = -0.6 + i * 0.22;
@@ -387,15 +430,26 @@ export const drawers = [];
 function buildDesk(room, B, fx) {
   const x0 = 3.0, x1 = 3.85, z0 = -1.35, z1 = 0.7, top = 0.76;
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, dz = z1 - z0, dx = x1 - x0;
-  B.add(rbox(dx + 0.06, 0.05, dz + 0.04, 0.015), M.walnutLight, [cx, top, cz]);
+  B.add(rbox(dx + 0.06, 0.05, dz + 0.04, 0.018, 4), M.walnutLight, [cx, top, cz]);
   B.add(new THREE.BoxGeometry(dx - 0.05, 0.03, dz - 0.1), M.copperDark, [cx, top - 0.04, cz]);
+  // A recessed brass edge and small end brackets tie the wood top to its frame.
+  B.add(rbox(.008,.009,dz-.08,.003),M.copper,[x0-.026,top-.009,cz]);
   // legs (left end)
   for (const [lx, lz] of [[x0 + 0.06, z0 + 0.06], [x1 - 0.06, z0 + 0.06]]) B.add(rbox(0.05, top - 0.03, 0.05, 0.01), M.copperDark, [lx, (top - 0.03) / 2, lz]);
   addBoxCollider(x0 - 0.02, z0 - 0.02, x1, z1 + 0.02, 'desk');
   // drawer cabinet at the +z end
   const cab = { z0: z1 - 0.72, z1: z1 - 0.02 };
   const cabZ = (cab.z0 + cab.z1) / 2, cabW = cab.z1 - cab.z0;
-  B.add(rbox(dx - 0.02, top - 0.05, cabW, 0.02), M.module, [cx + 0.01, (top - 0.05) / 2, cabZ]);
+  // Build a hollow carcass: an open drawer now reveals an actual recess instead
+  // of sliding through the front of a solid metal block.
+  const cabinetHeight=top-.05;
+  B.add(rbox(.035,cabinetHeight,cabW,.012),M.module,[x1-.018,cabinetHeight/2,cabZ]);
+  for(const side of [-1,1]){
+    B.add(rbox(dx-.02,cabinetHeight,.035,.012),M.module,[cx+.01,cabinetHeight/2,cabZ+side*(cabW/2-.018)]);
+    B.add(rbox(.055,.10,.045,.008),M.copperDark,[cx+side*(dx/2-.06),top-.086,z0+.06]);
+  }
+  for(const y of [.025,.24,.465,.695])B.add(rbox(dx-.04,.018,cabW-.05,.006),M.copperDark,[cx,y,cabZ]);
+  B.add(rbox(.012,cabinetHeight-.06,cabW-.065,.004),M.black,[x1-.041,cabinetHeight/2,cabZ]);
   const dh = 0.21;
   const items = [
     (g) => { // polaroid of earth
@@ -439,7 +493,15 @@ function buildDesk(room, B, fx) {
     room.add(g);
     // front panel
     const front = mesh(rbox(0.03, dh, cabW - 0.04, 0.01), M.moduleLight, 0, 0, 0, g);
-    mesh(rbox(0.025, 0.025, 0.24, 0.01), M.copper, -0.03, 0.02, 0, g); // handle
+    const hardware=new Batcher();
+    // Rounded pull with two anchored sockets and space for fingertips.
+    for(const side of [-1,1])hardware.add(rbox(.012,.040,.033,.006),M.copperDark,[-.019,.02,side*.108]);
+    const pullCurve=new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-.024,.02,-.108),new THREE.Vector3(-.052,.02,-.104),
+      new THREE.Vector3(-.059,.02,-.080),new THREE.Vector3(-.059,.02,.080),
+      new THREE.Vector3(-.052,.02,.104),new THREE.Vector3(-.024,.02,.108),
+    ]);
+    hardware.add(new THREE.TubeGeometry(pullCurve,28,.009,8),M.copper);
     mesh(new THREE.BoxGeometry(0.01, 0.02, 0.18), M.amberSoft, -0.016, -0.07, 0, g);
     // tray
     const tray = new THREE.Group(); tray.position.set(dx / 2 - 0.02, -dh / 2 + 0.02, 0); g.add(tray);
@@ -447,7 +509,11 @@ function buildDesk(room, B, fx) {
     for (const s of [-1, 1]) mesh(new THREE.BoxGeometry(dx - 0.1, dh - 0.04, 0.01), M.copperDark, 0, dh / 2 - 0.02, s * (cabW / 2 - 0.045), tray);
     mesh(new THREE.BoxGeometry(0.01, dh - 0.04, cabW - 0.08), M.copperDark, dx / 2 - 0.05, dh / 2 - 0.02, 0, tray);
     // rails
-    mesh(new THREE.BoxGeometry(dx - 0.1, 0.012, 0.012), M.steel, 0, 0.06, cabW / 2 - 0.03, tray);
+    for(const side of [-1,1]){
+      hardware.add(rbox(dx-.1,.016,.012,.003,1),M.steel,[tray.position.x,tray.position.y+.06,side*(cabW/2-.03)]);
+      hardware.add(rbox(dx-.16,.007,.007,.002,1),M.copper,[tray.position.x,tray.position.y+.06,side*(cabW/2-.022)]);
+    }
+    hardware.build(g,'drawer-hardware');
     const content = new THREE.Group(); content.position.set(-0.05, 0.005, 0); tray.add(content);
     items[i](content);
     const d = { g, open: 0, target: 0, vel: 0, x0: g.position.x };
@@ -470,19 +536,45 @@ function buildDesk(room, B, fx) {
   // Handmade cocoa service: glazed ceramic, embroidered coaster and warm steam.
   const coasterMat = new THREE.MeshStandardMaterial({ map: knitTexture('#d7bd8d'), roughness: 1 });
   mesh(new THREE.CylinderGeometry(0.105, 0.107, 0.007, 40), coasterMat, 3.35, top + 0.029, -0.55, room);
-  const mug = new THREE.Group(); mug.position.set(3.35, top + 0.034, -0.55); mug.scale.setScalar(1.35); mug.rotation.y = 0.4; room.add(mug);
+  const mug = new THREE.Group(); mug.position.set(3.35, top + 0.033, -0.55); mug.scale.setScalar(1.35); mug.rotation.y = 0.4; room.add(mug);
   const mugMat = new THREE.MeshStandardMaterial({ color: 0x963744, roughness: 0.28 });
-  const lathe = new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(0.045, 0), new THREE.Vector2(0.05, 0.01), new THREE.Vector2(0.05, 0.11), new THREE.Vector2(0.046, 0.11), new THREE.Vector2(0.046, 0.012)], 28);
+  // Turned pottery profile: rounded foot, gently swelling wall, a rolled lip,
+  // and an inner wall that continues all the way into the closed cup bottom.
+  const mugProfile=[[0,.003],[.035,.003],[.041,.005],[.045,.011],[.048,.027],[.050,.072],[.051,.101],[.0505,.109],[.049,.113],[.047,.115],[.045,.113],[.044,.109],[.0445,.101],[.043,.072],[.041,.026],[.037,.017],[0,.017]].map(p=>new THREE.Vector2(...p));
+  const lathe = new THREE.LatheGeometry(mugProfile,48);
   mesh(lathe, mugMat, 0, 0, 0, mug);
-  const mugRim = mesh(new THREE.TorusGeometry(0.048, 0.003, 8, 32), M.cream, 0, 0.11, 0, mug); mugRim.rotation.x = Math.PI / 2;
-  const handle = mesh(new THREE.TorusGeometry(0.03, 0.009, 8, 16, Math.PI), mugMat, 0.05, 0.055, 0, mug); handle.rotation.z = -Math.PI / 2;
-  mesh(new THREE.CircleGeometry(0.045, 24), new THREE.MeshStandardMaterial({ color: 0x4a2414, roughness: 0.2 }), 0, 0.095, 0, mug).rotation.x = -Math.PI / 2;
-  for (let i = 0; i < 3; i++) mesh(rbox(0.018, 0.016, 0.018, 0.005), M.cream, rr(-0.02, 0.02), 0.1, rr(-0.02, 0.02), mug);
+  const mugRim = mesh(new THREE.TorusGeometry(.047,.0018,8,48),M.cream,0,.1135,0,mug);mugRim.rotation.x=Math.PI/2;
+  const mugFoot=mesh(new THREE.TorusGeometry(.035,.003,8,40),mugMat,0,.002,0,mug);mugFoot.rotation.x=Math.PI/2;
+  const handleCurve=new THREE.CatmullRomCurve3([
+    new THREE.Vector3(.046,.092,0),new THREE.Vector3(.074,.094,0),new THREE.Vector3(.087,.076,0),
+    new THREE.Vector3(.084,.050,0),new THREE.Vector3(.070,.035,0),new THREE.Vector3(.045,.035,0),
+  ]);
+  mesh(new THREE.TubeGeometry(handleCurve,32,.0075,10),mugMat,0,0,0,mug);
+  for(const y of [.091,.035]){const join=mesh(new THREE.SphereGeometry(.010,12,8),mugMat,.047,y,0,mug);join.scale.set(.7,1,1);}
+  const cocoaMat=new THREE.MeshStandardMaterial({color:0x4a2414,roughness:.23});
+  mesh(new THREE.CircleGeometry(.044,40),cocoaMat,0,.098,0,mug).rotation.x=-Math.PI/2;
+  const meniscus=mesh(new THREE.TorusGeometry(.0426,.0013,6,40),cocoaMat,0,.0987,0,mug);meniscus.rotation.x=Math.PI/2;
+  for(const [x,z,a] of [[-.018,-.011,.22],[.012,-.016,-.32],[.005,.018,.48]]){
+    const marshmallow=mesh(rbox(.018,.016,.018,.006,3),M.cream,x,.103,z,mug);marshmallow.rotation.y=a;
+  }
   const cinnamonMat = new THREE.MeshStandardMaterial({ color: 0x986046, roughness: 0.9 });
   const cinnamon = mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.1, 8), cinnamonMat, 0.029, 0.111, -0.013, mug);
   cinnamon.rotation.z = -0.25;
-  const mugStar = mesh(new THREE.ShapeGeometry(starShape(0.016, 0.007)), new THREE.MeshStandardMaterial({ color: 0xf1d9a9, roughness: 0.5 }), -0.0505, 0.057, 0, mug, { cast: false });
-  mugStar.rotation.y = -Math.PI / 2;
+  const mugStarGeometry=new THREE.ShapeGeometry(starShape(.016,.007)),ms=mugStarGeometry.attributes.position;
+  for(let i=0;i<ms.count;i++){
+    const z=ms.getX(i),y=.057+ms.getY(i),radius=.048+(y-.027)/(.072-.027)*.002;
+    ms.setXYZ(i,-Math.sqrt(radius*radius-z*z)-.0006,y,z);
+  }
+  mugStarGeometry.computeVertexNormals();
+  mesh(mugStarGeometry,new THREE.MeshStandardMaterial({color:0xf1d9a9,roughness:.5,side:THREE.DoubleSide}),0,0,0,mug,{cast:false});
+  // Keep the close-up ceramic detail economical; steam remains independent.
+  const mugBatch=new Batcher();
+  for(const part of [...mug.children]){
+    if(!part.isMesh)continue;
+    part.updateMatrix();mugBatch.addM(part.geometry,part.material,part.matrix,{cast:part.castShadow,recv:part.receiveShadow});
+    mug.remove(part);part.geometry.dispose();
+  }
+  mugBatch.build(mug,'cocoa-service');
   // steam
   const steamTex = radialSprite('rgba(255,245,230,0.5)', 'rgba(255,245,230,0)', 64);
   const steam = [];
@@ -498,13 +590,16 @@ function buildDesk(room, B, fx) {
     }),
   });
   // cookies on plate
-  mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.012, 28), M.white, 3.4, top + 0.03, -0.95, room);
+  const plateProfile=[[0,0],[.069,0],[.087,.003],[.103,.010],[.111,.017],[.110,.021],[.106,.023],[.099,.019],[.086,.012],[.068,.008],[0,.008]].map(p=>new THREE.Vector2(...p));
+  B.add(new THREE.LatheGeometry(plateProfile,48),M.white,[3.4,top+.025,-.95]);
   const cookieMat = new THREE.MeshStandardMaterial({ map: canvasTex(64, 64, (g) => { g.fillStyle = '#b07a3e'; g.fillRect(0, 0, 64, 64); for (let i = 0; i < 9; i++) { g.fillStyle = '#3b2212'; g.beginPath(); g.arc(Math.random() * 64, Math.random() * 64, 3 + Math.random() * 3, 0, 7); g.fill(); } }), roughness: 0.8 });
-  for (let i = 0; i < 4; i++) { const c = mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.012, 20), cookieMat, 3.4 + rr(-0.05, 0.05), top + 0.045 + i * 0.006, -0.95 + rr(-0.05, 0.05), room); c.rotation.set(rr(-0.15, 0.15), rnd() * 6, rr(-0.15, 0.15)); }
+  for(const [x,z,y,a] of [[-.035,-.020,.041,.2],[.035,.020,.041,1.1],[0,0,.053,2.4],[.008,-.004,.065,3.1]]){
+    const cookie=mesh(new THREE.CylinderGeometry(.04,.04,.012,24),cookieMat,3.4+x,top+y,-.95+z,room);cookie.rotation.y=a;
+  }
   const biscuit = new THREE.ExtrudeGeometry(starShape(0.048, 0.026), { depth: 0.012, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.002, bevelSegments: 2 });
-  const biscuitMesh = mesh(biscuit, new THREE.MeshStandardMaterial({ color: 0xc7965b, roughness: 0.9 }), 3.35, top + 0.06, -0.91, room);
+  const biscuitMesh = mesh(biscuit, new THREE.MeshStandardMaterial({ color: 0xc7965b, roughness: 0.9 }), 3.382, top + 0.071, -0.925, room);
   biscuitMesh.rotation.x = -Math.PI / 2;
-  const icing = mesh(new THREE.ShapeGeometry(starShape(0.04, 0.021)), M.cream, 3.35, top + 0.075, -0.91, room); icing.rotation.x = -Math.PI / 2;
+  const icing = mesh(new THREE.ShapeGeometry(starShape(0.04, 0.021)), M.cream, 3.382, top + 0.086, -0.925, room); icing.rotation.x = -Math.PI / 2;
   // A tiny brass spoon resting beside the coaster.
   B.add(rbox(0.014, 0.006, 0.12, 0.004), M.copper, [3.19, top + 0.032, -0.55], [0, -0.25, 0]);
   B.add(new THREE.SphereGeometry(0.022, 12, 8), M.copper, [3.205, top + 0.034, -0.611], [0, -0.25, 0], [0.7, 0.15, 1]);
@@ -639,16 +734,53 @@ function buildBackLeft(room, B, fx) {
   // sofa (against back wall, facing window)
   const sx = -2.55, sz = 3.62;
   B.add(rbox(1.75, 0.22, 0.85, 0.04), M.walnut, [sx, 0.17, sz]);
-  B.add(rbox(1.5, 0.2, 0.75, 0.09, 3), M.fabricDark, [sx, 0.38, sz - 0.02]);
-  B.add(rbox(1.5, 0.62, 0.2, 0.09, 3), M.fabricDark, [sx, 0.66, sz + 0.3], [-0.12, 0, 0]);
+  const upholsteryWelt=new THREE.MeshStandardMaterial({color:0x685646,roughness:.94});
+  B.add(cushionGeometry(1.5,.20,.75,.03),M.fabricDark,[sx,.38,sz-.02]);
+  B.add(cushionPiping(1.5,.75,.088),upholsteryWelt,[sx,.392,sz-.02]);
+  const backTilt=[-Math.PI/2-.12,0,0];
+  B.add(cushionGeometry(1.5,.20,.62,.027),M.fabricDark,[sx,.66,sz+.3],backTilt);
+  B.add(cushionPiping(1.5,.62,.088),upholsteryWelt,[sx,.66,sz+.3],backTilt);
   for (const s of [-1, 1]) {
     B.add(rbox(0.14, 0.42, 0.85, 0.05), M.walnut, [sx + s * 0.82, 0.48, sz]);
-    B.add(rbox(0.16, 0.04, 0.88, 0.02), M.walnutLight, [sx + s * 0.82, 0.7, sz]);
+    B.add(rbox(0.16, 0.04, 0.88, 0.019, 4), M.walnutLight, [sx + s * 0.82, 0.7, sz]);
+    for(const y of [.36,.59])B.add(new THREE.CylinderGeometry(.009,.009,.004,10),M.copper,[sx+s*.82,y,sz-.426],[Math.PI/2,0,0]);
   }
   for (const [lx, lz] of [[-0.8, -0.35], [0.8, -0.35], [-0.8, 0.35], [0.8, 0.35]]) B.add(new THREE.CylinderGeometry(0.025, 0.02, 0.08, 10), M.copper, [sx + lx, 0.04, sz + lz]);
   // throw pillow + knit blanket
-  B.add(rbox(0.38, 0.36, 0.12, 0.06, 3), new THREE.MeshStandardMaterial({ map: knitTexture('#7d1f1c', '#e9d6b4'), roughness: 1 }), [sx - 0.45, 0.62, sz + 0.12], [-0.25, 0.3, 0.1]);
-  B.add(rbox(0.5, 0.05, 0.6, 0.02, 2), new THREE.MeshStandardMaterial({ map: knitTexture('#d9c3a0'), roughness: 1 }), [sx + 0.35, 0.5, sz - 0.05], [0, 0.2, 0.05]);
+  const pillowMat=new THREE.MeshStandardMaterial({map:knitTexture('#7d1f1c','#e9d6b4'),roughness:1});
+  const pillowPose=[-Math.PI/2-.22,.18,.10],pillowPosition=[sx-.45,.64,sz+.10];
+  B.add(cushionGeometry(.39,.13,.36,.032),pillowMat,pillowPosition,pillowPose);
+  B.add(cushionPiping(.39,.36,.057,.0025),upholsteryWelt,pillowPosition,pillowPose);
+  const blanketMat=new THREE.MeshStandardMaterial({map:knitTexture('#d9c3a0'),roughness:1,side:THREE.DoubleSide});
+  const drapePath=new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0,.500,.16),new THREE.Vector3(0,.505,-.10),
+    new THREE.Vector3(0,.485,-.33),new THREE.Vector3(0,.440,-.40),
+    new THREE.Vector3(0,.280,-.448),new THREE.Vector3(0,.190,-.46),
+  ]);
+  const drapePoint=(u,t)=>{
+    const point=drapePath.getPointAt(t),tangent=drapePath.getTangentAt(t);
+    const normal=new THREE.Vector3(0,-tangent.z,tangent.y).normalize();
+    const fold=(Math.sin(u*Math.PI*6+t*1.8)*.0045+Math.sin(u*Math.PI*10-t)*.0025);
+    const crown=x=>Math.max(0,1-(2*x/1.5)**2)**1.5;
+    point.y+=.03*(crown(.33+u*.52)-crown(.33))*Math.max(0,1-(2*(point.z+.02)/.75)**2)**1.5;
+    point.x=.33+u*.52;
+    return point.addScaledVector(normal,fold);
+  };
+  const drape=new THREE.PlaneGeometry(1,1,20,32),dp=drape.attributes.position;
+  for(let i=0;i<dp.count;i++){const p=drapePoint(dp.getX(i),dp.getY(i)+.5);dp.setXYZ(i,p.x,p.y,p.z);}
+  drape.computeVertexNormals();B.add(drape,blanketMat,[sx,0,sz]);
+  // Narrow rolled hems follow the same cloth surface; fringe hangs freely below.
+  for(const u of [-.5,.5]){
+    const curve=new THREE.CatmullRomCurve3(Array.from({length:25},(_,i)=>drapePoint(u,i/24)));
+    B.add(new THREE.TubeGeometry(curve,36,.003,5),blanketMat,[sx,0,sz]);
+  }
+  const lowerHem=new THREE.CatmullRomCurve3(Array.from({length:21},(_,i)=>drapePoint(i/20-.5,1)));
+  B.add(new THREE.TubeGeometry(lowerHem,28,.003,5),blanketMat,[sx,0,sz]);
+  for(let i=0;i<13;i++){
+    const p=drapePoint(i/12-.5,1),curl=Math.sin(i*1.7)*.005;
+    const fringe=new THREE.CatmullRomCurve3([p,p.clone().add(new THREE.Vector3(curl,-.024,-.002)),p.clone().add(new THREE.Vector3(curl*.6,-.045,-.006))]);
+    B.add(new THREE.TubeGeometry(fringe,6,.0025,4),blanketMat,[sx,0,sz]);
+  }
   addBoxCollider(sx - 0.92, sz - 0.45, sx + 0.92, ROOM.z1, 'sofa');
   // floor lamp (corner)
   const lx = -3.72, lz = 3.78;

@@ -3,6 +3,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
+import { inspectManifestModels } from './model-assets.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const offlineFiles = ['開始遊玩.html', '角色工作室.html'];
@@ -106,6 +107,12 @@ async function main() {
     assert(game.includes(expected), `${offlineFiles[0]}: missing or altered embedded ${name}`);
   }
   assert(game.includes(`data:font/ttf;base64,${(await file(resolve(root, 'public', fontFile))).toString('base64')}`), `${offlineFiles[0]}: missing or altered embedded font`);
+  const manifest=JSON.parse(await readFile(resolve(root,'public/assets.json'),'utf8'));
+  const models=await inspectManifestModels(manifest,resolve(root,'public'));
+  assert(models.errors.length===0,`Declared model assets are not portable: ${models.errors.map(x=>x.key+': '+x.message).join('; ')}`);
+  for(const {bytes,path} of models.valid)for(const name of offlineFiles){
+    assert((await file(resolve(root,name))).toString().includes(`data:model/gltf-binary;base64,${bytes.toString('base64')}`),`${name}: missing embedded ${path}`);
+  }
   await verifyDist();
   console.log('Release packaging checks passed: 2 offline HTML files and complete dist. No browser test was run.');
 }

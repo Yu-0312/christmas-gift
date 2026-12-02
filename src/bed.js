@@ -5,6 +5,30 @@ import { sfxSoft, sfxPop, sfxBell } from './audio.js';
 
 export const BED = { cx: -3.32, cz: -1.85, w: 1.5, len: 2.2, top: 0.6 };
 
+// Closed, stuffed linen forms with a pinched sewn edge. Unlike a bevelled box,
+// the broad faces bow into the filling and the corner gathers follow the seam.
+function sewnPillow(parent, width, height, depth, material, position, rotation) {
+  const group = new THREE.Group(); group.position.set(...position); group.rotation.set(...rotation); parent.add(group);
+  const geometry = new THREE.SphereGeometry(1, 64, 36), p = geometry.attributes.position;
+  const signed = (v, power) => Math.sign(v) * Math.abs(v) ** power;
+  for (let i = 0; i < p.count; i++) {
+    const y = Math.max(-1, Math.min(1, p.getY(i))), angle = Math.atan2(p.getZ(i), p.getX(i));
+    const radial = Math.sqrt(Math.max(0, 1-y*y)), shell = radial ** .52;
+    const x = signed(Math.cos(angle), .52) * width * .5 * shell;
+    const z = signed(Math.sin(angle), .52) * depth * .5 * shell;
+    const edge = Math.exp(-Math.abs(y)*12);
+    const gathers = Math.sin(angle*12 + .6) * .0035 * edge * (1-Math.exp(-Math.abs(y)*38));
+    p.setXYZ(i, x, signed(y,.82)*height*.5 + gathers, z);
+  }
+  geometry.computeVertexNormals();
+  mesh(geometry, material, 0, 0, 0, group);
+  const seamPoints = [];
+  for(let i=0;i<96;i++) { const a=i/96*Math.PI*2; seamPoints.push(new THREE.Vector3(signed(Math.cos(a),.52)*width*.501,0,signed(Math.sin(a),.52)*depth*.501)); }
+  const seam = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seamPoints,true),128,.0022,6,true);
+  mesh(seam,new THREE.MeshStandardMaterial({color:0xd8c4a8,roughness:1}),0,0,0,group,{cast:false});
+  return group;
+}
+
 export function buildBed(room, fx) {
   srand(4242);
   const g = new THREE.Group(); g.position.set(BED.cx, 0, BED.cz); room.add(g);
@@ -19,10 +43,10 @@ export function buildBed(room, fx) {
   mesh(rbox(w + 0.14, 1.1, 0.1, 0.04), M.copperDark, 0, 0.75, -len / 2 - 0.08, g);
   for (let i = 0; i < 3; i++) mesh(rbox(w / 3 - 0.06, 0.55, 0.08, 0.05, 3), new THREE.MeshStandardMaterial({ map: knitTexture('#cdb08a'), roughness: 1 }), -w / 3 + i * w / 3, 0.92, -len / 2 - 0.02, g);
   // pillows
-  const pillowMat = new THREE.MeshStandardMaterial({ color: 0xf3e3c8, roughness: 0.95 });
-  const p1 = mesh(rbox(0.62, 0.16, 0.42, 0.075, 4), pillowMat, -0.33, top + 0.09, -len / 2 + 0.3, g); p1.rotation.set(0.25, 0.05, 0.02);
-  const p2 = mesh(rbox(0.62, 0.16, 0.42, 0.075, 4), pillowMat, 0.34, top + 0.09, -len / 2 + 0.3, g); p2.rotation.set(0.25, -0.06, -0.02);
-  const p3 = mesh(rbox(0.42, 0.12, 0.3, 0.055, 4), new THREE.MeshStandardMaterial({ map: knitTexture('#8e2a24', '#efe0c4'), roughness: 1 }), 0.05, top + 0.21, -len / 2 + 0.48, g); p3.rotation.set(0.6, 0.1, 0.05);
+  const pillowMat = new THREE.MeshPhysicalMaterial({ color: 0xf3e3c8, roughness: .97, sheen: .45, sheenRoughness: 1, specularIntensity: .12 });
+  sewnPillow(g,.63,.19,.44,pillowMat,[-.33,top+.115,-len/2+.30],[.23,.05,.025]);
+  sewnPillow(g,.62,.18,.43,pillowMat,[.34,top+.11,-len/2+.30],[.21,-.06,-.025]);
+  sewnPillow(g,.41,.145,.30,new THREE.MeshPhysicalMaterial({map:knitTexture('#8e2a24','#efe0c4'),roughness:1,sheen:.35,specularIntensity:.1}),[.05,top+.225,-len/2+.48],[.48,.1,.05]);
 
   // postcard hidden under the duvet near the foot
   const cardTex = canvasTex(512, 340, (c, W, H) => {
@@ -65,7 +89,7 @@ export function buildBed(room, fx) {
     noiseSpeckle(c, W, H, 3000, 0.06);
   });
   duvetTex.wrapS = duvetTex.wrapT = THREE.RepeatWrapping; duvetTex.repeat.set(2, 2);
-  const duvetMat = new THREE.MeshStandardMaterial({ map: duvetTex, roughness: 0.92, side: THREE.DoubleSide });
+  const duvetMat = new THREE.MeshPhysicalMaterial({ map: duvetTex, roughness: .96, sheen: .40, sheenRoughness: 1, specularIntensity: .12, side: THREE.DoubleSide });
   const duvet = new THREE.Mesh(geo, duvetMat);
   duvet.castShadow = true; duvet.receiveShadow = true;
   duvet.position.set(0, 0, s0);
@@ -86,7 +110,11 @@ export function buildBed(room, fx) {
       // puffy profile + side drape
       if (ax <= hw) {
         const c = 1 - Math.pow(ax / hw, 4);
-        py = top + 0.012 + thick * (0.55 + 0.45 * c) + wr;
+        // Actual quilt loft between the stitched squares; depressions remain
+        // low enough for the existing press and fold interaction to stay natural.
+        const quiltU = (x/(2*(hw+drape))+.5)*8-.5, quiltV = s/L*8-.5;
+        const loft = .010 * Math.sin(Math.PI*quiltU)**2 * Math.sin(Math.PI*quiltV)**2;
+        py = top + 0.012 + thick * (0.55 + 0.45 * c) + wr + loft;
       } else {
         const d = ax - hw;
         const t = d / drape;

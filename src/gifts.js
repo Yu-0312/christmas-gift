@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import { SplatMesh, dyno } from '@sparkjsdev/spark';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 import { rnd, rr, srand, rbox, mesh, plaidTexture, makeInteractive, interactives, state, easeOutElastic, easeOutBack } from './util.js';
 import { sfxBurst, sfxSoft } from './audio.js';
 import { createPlush } from './plush.js';
+import { loadModelAsset } from './model-assets.js';
 
 // 6 blind-box gifts, scattered naturally (not in a line) — spaced ≥1.3 m apart so opened toys never overlap a closed box
 export const GIFT_DEFS = [
@@ -232,7 +231,8 @@ function makeToyWrapper(scene, gift, manifest) {
     const glb = manifest.models?.[gift.i];
     const built = createPlush(kind, toy, gift.def.v || {});
     body.add(built); toy.mesh = built;
-    if (glb) loadGLB(glb, toy, built);
+    toy.modelStatus = 'procedural';
+    if (glb) toy.modelReady = applyGiftModel(glb, toy, built);
     toy.points = null; // (point-cloud mode was removed with the wireframe mode)
 
   }
@@ -242,45 +242,23 @@ function makeToyWrapper(scene, gift, manifest) {
   return toy;
 }
 
-function loadGLB(url, toy, placeholder) {
-  new GLTFLoader().load(url, (gltf) => {
-    const root = gltf.scene;
-    const box = new THREE.Box3().setFromObject(root);
-    const size = box.getSize(new THREE.Vector3());
-    const s = 0.5 / Math.max(size.y, 1e-3);
-    root.scale.setScalar(s);
-    const box2 = new THREE.Box3().setFromObject(root);
-    const c = box2.getCenter(new THREE.Vector3());
-    root.position.set(-c.x, -box2.min.y, -c.z);
-    root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+export async function applyGiftModel(entry, toy, placeholder) {
+  toy.modelStatus = 'loading';
+  try {
+    // Keep the playable plush until every model byte has parsed and its bounds
+    // have been validated. A missing or invalid file never leaves an empty box.
+    const root = await loadModelAsset(entry);
     toy.body.remove(placeholder);
     // The plush materials/texture are shared, but each merged geometry belongs to this toy.
     placeholder.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     toy.body.add(root); toy.mesh = root; toy.head = null;
-    if (toy.points) toy.body.remove(toy.points);
-    toy.points = makePointCloud(root); toy.points.visible = state.wire; toy.body.add(toy.points);
-  }, undefined, () => {});
-}
-
-function makePointCloud(root) {
-  const pos = [], col = [];
-  root.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
-  root.traverse((o) => {
-    if (!o.isMesh || !o.geometry?.attributes?.position) return;
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
-    const tmpMesh = new THREE.Mesh(g, o.material);
-    const sampler = new MeshSurfaceSampler(tmpMesh).build();
-    const n = 900;
-    const p = new THREE.Vector3(), c = new THREE.Color(o.material.color || 0xffffff);
-    const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
-    for (let i = 0; i < n; i++) { sampler.sample(p); p.applyMatrix4(m); pos.push(p.x, p.y, p.z); col.push(Math.min(1, c.r * 1.4 + 0.15), Math.min(1, c.g * 1.4 + 0.12), Math.min(1, c.b * 1.4 + 0.1)); }
-    if (g !== o.geometry) g.dispose();
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return new THREE.Points(g, new THREE.PointsMaterial({ size: 0.009, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending }));
+    toy.modelStatus = 'imported'; toy.modelError = null; state.shadowDirty = true;
+    return true;
+  } catch (error) {
+    toy.modelStatus = 'fallback'; toy.modelError = error.message;
+    console.warn(`[models] ${toy.name ?? 'Gift'}: ${error.message} Using the procedural plush.`);
+    return false;
+  }
 }
 
 // ---- Gaussian splat gift: a soft, starry variation of the snowy owl ----

@@ -153,24 +153,138 @@ function plushSeam(parent,sdf,material,points,width=.00065) {
   // A tiny, tone-on-tone thread line; never a painted dark contour.
   return stitchLine(parent,sdf,material,points,width,.00065);
 }
-function safetyEye(parent,sdf,x,y,radius) {
-  // One shallow convex surface, with a narrow olive iris woven around a broad
-  // black pupil. A single cap avoids both the flat decal and stacked-eye look.
-  const rings=28,segments=64,position=[],uv=[],colors=[],indices=[];
-  const black=new THREE.Color(0x111611),olive=new THREE.Color(0x77754b),rim=new THREE.Color(0x353c2a);
+function owlEye(parent,sdf,x,y,radius,faceSurface=null) {
+  // A shallow amber safety eye, nestled into the sculpted socket. The iris is
+  // a real continuous cap; neither a black button nor a stack of glass balls.
+  const rings=16,segments=48,position=[],uv=[],colors=[],indices=[];
+  const pupil=new THREE.Color(0x070a07),amber=new THREE.Color(0x9c7434),inner=new THREE.Color(0x68532d),rim=new THREE.Color(0x3d4030),color=new THREE.Color();
+  const surface=(px,py)=>{
+    const r2=((px-x)/radius)**2+((py-y)/radius)**2;
+    return (faceSurface?faceSurface(px,py):front(sdf,px,py))+.0012+.0030*Math.max(0,1-r2);
+  };
   for(let ring=0;ring<=rings;ring++)for(let i=0;i<segments;i++) {
     const r=ring/rings,a=i*Math.PI*2/segments,px=x+Math.cos(a)*r*radius,py=y+Math.sin(a)*r*radius;
-    position.push(px,py,front(sdf,px,py)+.0011+.0058*(1-r*r));uv.push(.5+Math.cos(a)*r*.5,.5+Math.sin(a)*r*.5);
-    const c=r<.84?black:r>.965?rim:olive;colors.push(c.r,c.g,c.b);
+    position.push(px,py,surface(px,py));uv.push(.5+Math.cos(a)*r*.5,.5+Math.sin(a)*r*.5);
+    if(r<.84)color.copy(pupil);
+    else {
+      const radial=THREE.MathUtils.smoothstep(r,.84,.90),fleck=.07*Math.sin(a*39+.6*Math.sin(a*13));
+      color.copy(inner).lerp(amber,THREE.MathUtils.clamp(radial+fleck,0,1));
+      color.lerp(rim,THREE.MathUtils.smoothstep(r,.93,1));
+    }
+    colors.push(color.r,color.g,color.b);
   }
   for(let ring=0;ring<rings;ring++)for(let i=0;i<segments;i++) {
     const a=ring*segments+i,b=ring*segments+(i+1)%segments,c=a+segments,d=b+segments;
     indices.push(a,c,b,b,c,d);
   }
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(position,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(new Float32Array(position.length),3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();
-  if(!materialCache.has('owl-safety-eye'))materialCache.set('owl-safety-eye',new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.36,metalness:0,clearcoat:.12,clearcoatRoughness:.5}));
-  const eye=mesh(parent,g,materialCache.get('owl-safety-eye'));eye.castShadow=false;eye.receiveShadow=false;
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(position,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();
+  const key='owl-amber-eye-v5';
+  if(!materialCache.has(key))materialCache.set(key,new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.67,metalness:0,specularIntensity:.055,clearcoat:0}));
+  const eye=mesh(parent,g,materialCache.get(key));eye.castShadow=false;eye.receiveShadow=false;
+  // A restrained, soft catchlight remains legible in the dark cabin lighting.
+  const glintKey='owl-eye-catchlight';
+  if(!materialCache.has(glintKey))materialCache.set(glintKey,new THREE.MeshBasicMaterial({color:0xfffcec,transparent:true,opacity:.72,depthWrite:false}));
+  const glint=new THREE.CircleGeometry(1,24),gp=glint.attributes.position;
+  for(let i=0;i<gp.count;i++) {
+    const px=x-.0052+gp.getX(i)*.00165,py=y+.0060+gp.getY(i)*.0019;
+    gp.setXYZ(i,px,py,surface(px,py)+.0003);
+  }
+  glint.computeVertexNormals();const highlight=mesh(parent,glint,materialCache.get(glintKey));highlight.castShadow=false;highlight.receiveShadow=false;
 }
+
+// A snowy owl has a continuous white face. This field only combs the nap;
+// there is no separate heart-shaped pad or contrasting facial outline.
+const owlFaceWeight=(x,y)=>Math.exp(-((x/.112)**4+((y-.098)/.091)**4));
+const owlFeatherSpots=[
+  [.004,.207,.010,.006,-.1],[-.027,.191,.011,.007,-.28],[.033,.190,.010,.007,.22],
+  [-.055,.172,.012,.007,-.37],[.007,.174,.011,.008,.16],[.066,.168,.012,.006,.36],
+  [-.037,.153,.011,.008,-.19],[.039,.150,.010,.008,.24],[-.002,.136,.010,.009,-.12],
+  [-.111,.133,.005,.008,-.4],[.116,.111,.005,.009,.3],
+  [-.006,.002,.005,.011,-.12],[.012,-.056,.006,.012,.14],[-.010,-.074,.006,.009,-.30],
+];
+const owlIvory=new THREE.Color(0xf7f4eb),owlWhite=new THREE.Color(0xfffdf5),owlInk=new THREE.Color(0x42443d);
+function owlDye(x,y,z,out=new THREE.Color()) {
+  const frontness=THREE.MathUtils.smoothstep(z,.012,.060);
+  out.copy(owlIvory).lerp(owlWhite,owlFaceWeight(x,y)*frontness*.55);
+  let ink=0;
+  for(const [px,py,rx,ry,a] of owlFeatherSpots) {
+    const dx=x-px,dy=y-py,xx=(dx*Math.cos(a)+dy*Math.sin(a))/rx,yy=(-dx*Math.sin(a)+dy*Math.cos(a))/ry;
+    const angle=Math.atan2(yy,xx),r=Math.hypot(xx,yy);
+    const edge=.91+.10*Math.sin(angle*3+py*43)+.075*Math.cos(angle*7+px*53);
+    if(r<1.25)ink=Math.max(ink,(1-THREE.MathUtils.smoothstep(edge-.34,edge+.23,r))*(.85+.12*Math.sin(x*1391+y*823)**2));
+  }
+  // Dye both the cloth and the strands: crown markings stay visible through
+  // the pale nap and break into tiny fibres instead of smooth painted dots.
+  out.lerp(owlInk,ink*frontness);
+  return out;
+}
+function owlCloth(key,color=0xffffff,vertexColors=false) {
+  if(!materialCache.has(key)) {
+    const m=fabric(color).clone();m.vertexColors=vertexColors;m.userData.pile=false;
+    m.roughness=1;m.sheen=.6;m.bumpScale=.0008;materialCache.set(key,m);
+  }
+  return materialCache.get(key);
+}
+function owlPlumage(source,{count=14000,length=.011,dye=owlDye,face=false,mask=null,seed=190612}={}) {
+  // Curved, combed fibres are long enough to soften the silhouette. Each tuft
+  // is four tiny triangles; all share one outward normal to avoid dark backs.
+  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  source.updateMatrix();
+  const p=source.geometry.attributes.position,n=source.geometry.attributes.normal,index=source.geometry.index,nm=new THREE.Matrix3().getNormalMatrix(source.matrix);
+  const triangleCount=(index?index.count:p.count)/3,positions=[],normals=[],colors=[],uvs=[];
+  const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),base=new THREE.Vector3(),normal=new THREE.Vector3(),groom=new THREE.Vector3(),across=new THREE.Vector3(),color=new THREE.Color();
+  const areas=new Float64Array(triangleCount);let totalArea=0;
+  for(let t=0;t<triangleCount;t++) {
+    const j=t*3;a.fromBufferAttribute(p,index?index.getX(j):j).applyMatrix4(source.matrix);b.fromBufferAttribute(p,index?index.getX(j+1):j+1).applyMatrix4(source.matrix);c.fromBufferAttribute(p,index?index.getX(j+2):j+2).applyMatrix4(source.matrix);
+    totalArea+=b.sub(a).cross(c.sub(a)).length();areas[t]=totalArea;
+  }
+  for(let i=0;i<count;i++) {
+    const wanted=random()*totalArea;let lo=0,hi=triangleCount-1;
+    while(lo<hi){const mid=(lo+hi)>>1;if(areas[mid]<wanted)lo=mid+1;else hi=mid;}
+    const tri=lo*3,ia=index?index.getX(tri):tri,ib=index?index.getX(tri+1):tri+1,ic=index?index.getX(tri+2):tri+2;
+    let u=random(),v=random();if(u+v>1){u=1-u;v=1-v;}
+    a.fromBufferAttribute(p,ia).applyMatrix4(source.matrix);b.fromBufferAttribute(p,ib).applyMatrix4(source.matrix);c.fromBufferAttribute(p,ic).applyMatrix4(source.matrix);
+    base.copy(a).multiplyScalar(1-u-v).addScaledVector(b,u).addScaledVector(c,v);
+    if(mask?.(base))continue;
+    const isFace=face&&base.z>.055&&base.y>.0&&base.y<.170&&owlFaceWeight(base.x,base.y)>.35;
+    if(face&&base.z>.05&&((((Math.abs(base.x)-.052)/.025)**2+((base.y-.105)/.025)**2<1.02)||(Math.abs(base.x)<.009&&base.y>.047&&base.y<.091)))continue;
+    normal.fromBufferAttribute(n,ia).multiplyScalar(1-u-v);a.fromBufferAttribute(n,ib);normal.addScaledVector(a,u);a.fromBufferAttribute(n,ic);normal.addScaledVector(a,v).applyMatrix3(nm).normalize();
+    if(isFace) {
+      groom.set(base.x-(Math.sign(base.x)||1)*.052,base.y-.105,0);
+      // Above the sockets the eyebrow fibres sweep gently toward the bridge.
+      if(base.y>.122)groom.set(-base.x*.70,.055,0);
+    }
+    else if(base.y>.055)groom.set(random()-.5,random()-.35,random()-.5);
+    else groom.set((random()-.5)*.24,-1,(random()-.5)*.18);
+    groom.addScaledVector(normal,-groom.dot(normal));
+    if(groom.lengthSq()<.001)groom.set(1,0,0).cross(normal);
+    groom.normalize();across.crossVectors(normal,groom).normalize();
+    const crown=!isFace&&base.y>.055;
+    const len=length*(.55+random()*.75)*(isFace?.80:crown?1.30:1),width=.00040+random()*.00030;
+    const puff=isFace?.44:crown?.96:.52;
+    const points=[];
+    for(const [t,w] of [[0,1],[.53,.70],[1,0]]) {
+      const center=base.clone().addScaledVector(normal,.0003+len*puff*Math.sin(t*Math.PI*.52)).addScaledVector(groom,len*t*(isFace?.85:crown?.24:.70));
+      for(const sign of [-1,1])points.push(center.clone().addScaledVector(across,width*w*sign));
+    }
+    dye(base.x,base.y,base.z,color);
+    color.multiplyScalar(.975+random()*.045);
+    for(const j of [0,1,2,1,3,2,2,3,4,3,5,4]) {positions.push(...points[j].toArray());normals.push(normal.x,normal.y,normal.z);colors.push(color.r,color.g,color.b);uvs.push(j<4?j%2:.5,j<2?0:j<4?.53:1);}
+  }
+  const key='owl-combed-plumage-v3';
+  if(!materialCache.has(key)) {
+    const texels=new Uint8Array(32*32*4);
+    for(let y=0;y<32;y++)for(let x=0;x<32;x++){const value=Math.round(255*Math.sin(Math.PI*x/31)**.7*(1-.35*y/31)),i=(y*32+x)*4;texels[i]=texels[i+1]=texels[i+2]=value;texels[i+3]=255;}
+    const alpha=new THREE.DataTexture(texels,32,32);alpha.needsUpdate=true;alpha.magFilter=alpha.minFilter=THREE.LinearFilter;
+    const m=new THREE.MeshPhysicalMaterial({vertexColors:true,alphaMap:alpha,roughness:1,sheen:.7,sheenRoughness:1,specularIntensity:.18,side:THREE.DoubleSide,transparent:true,opacity:.91,depthWrite:false});
+    m.forceSinglePass=true;
+    m.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;','// Feather nap retains its outward surface normal.'));};
+    m.customProgramCacheKey=()=> 'owl-combed-nap-outward-normal-v3';materialCache.set(key,m);
+  }
+  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+  const fur=mesh(source.parent,geometry,materialCache.get(key));fur.castShadow=false;fur.receiveShadow=false;
+}
+
 function batch(root, excluded = null) {
   root.updateMatrixWorld(true);
   const inverse=root.matrixWorld.clone().invert(), buckets=new Map(), original=[];
@@ -287,61 +401,51 @@ function rilakkuma(root,toy,variant) {
 }
 
 function snowyOwl(root,toy) {
-  const ivory=fabric(0xf2eddf), dark=fabric(0x25291f,true), beakMat=fabric(0x41443c,true);
-  // Broad round upper stuffing and a short tucked-in belly form one continuous
-  // plush. Shallow feather discs blend into the head instead of sitting on it.
+  // Procedural fallback, guided by the supplied snowy-owl reference. The round
+  // head and short pear-shaped belly retain a soft neck, with one continuous
+  // skin surface so the face cannot read as an attached barn-owl heart mask.
   const bodySdf=(x,y,z)=>{
-    let d=ellipsoid(x,y-.058,z,.160,.151,.136);
-    d=smoothMin(d,ellipsoid(x,y+.066,z-.004,.139,.137,.127),.055);
-    d=smoothMin(d,ellipsoid(x,y+.043,z-.081,.119,.112,.059),.037);
-    for(const s of [-1,1])d=smoothMin(d,ellipsoid(x-s*.061,y-.072,z-.102,.074,.083,.043),.027);
-    return d;
+    let d=ellipsoid(x,y-.105,z,.136,.115,.112);
+    d=smoothMin(d,ellipsoid(x,y+.067,z-.001,.146,.127,.108),.017);
+    const sockets=.0080*Math.exp(-(((Math.abs(x)-.052)/.028)**2+((y-.105)/.031)**2));
+    const brow=.0045*Math.exp(-(((Math.abs(x)-.035)/.040)**2+((y-.139)/.022)**2));
+    return d+(sockets-brow)*THREE.MathUtils.smoothstep(z,.035,.080);
   };
-  const head=group(root,[0,.211,0]);toy.head=head;
-  const skinGeometry=sculpt('snowy-owl-v6',bodySdf,[0,.008,0],.49,108);
+  const head=group(root,[0,.204,0]);toy.head=head;
+  const skinGeometry=sculpt('snowy-owl-reference-v12',bodySdf,[0,.010,0],.47,84);
   if(!skinGeometry.hasAttribute('color')) {
-    const p=skinGeometry.attributes.position,colors=new Float32Array(p.count*3),bodyColor=new THREE.Color(0xf2eddf),faceColor=new THREE.Color(0xfffefa),color=new THREE.Color();
-    for(let i=0;i<p.count;i++) {
-      const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
-      const disc=Math.min(((x-.061)/.074)**2+((y-.075)/.083)**2,((x+.061)/.074)**2+((y-.075)/.083)**2);
-      // Feather-soft colour transitions follow the two real disc lobes. Their
-      // central dip reads as a gentle V without adding a painted outline.
-      const featherEdge=1-THREE.MathUtils.smoothstep(disc,.82,1.13),frontOnly=THREE.MathUtils.smoothstep(z,.075,.104);
-      color.copy(bodyColor).lerp(faceColor,featherEdge*frontOnly);color.toArray(colors,i*3);
-    }
+    const p=skinGeometry.attributes.position,colors=new Float32Array(p.count*3),color=new THREE.Color();
+    for(let i=0;i<p.count;i++)owlDye(p.getX(i),p.getY(i),p.getZ(i),color).toArray(colors,i*3);
     skinGeometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
   }
-  if(!materialCache.has('snowy-owl-disc-fabric')) {
-    const m=fabric(0xffffff).clone();m.vertexColors=true;m.userData.pile=true;materialCache.set('snowy-owl-disc-fabric',m);
-  }
-  const headSkin=mesh(head,skinGeometry,materialCache.get('snowy-owl-disc-fabric'));
-  headSkin.userData.pileDensity=1.85;headSkin.userData.pileLength=1.8;
-  headSkin.userData.pileMask=p=>p.z>0&&((((Math.abs(p.x)-.061)/.029)**2+((p.y-.075)/.029)**2<1)||(Math.abs(p.x)<.012&&p.y>-.010&&p.y<.045));
-  for(const s of [-1,1]) {
-    safetyEye(head,bodySdf,s*.061,.075,.028);
-  }
-  // Short scalloped feather tips, spaced clear of the eyes like the photograph.
-  for(const [y,n,step] of [[.184,3,.030],[.161,4,.031],[.138,5,.029]]) {
-    for(let i=0;i<n;i++) {
-      const x=(i-(n-1)/2)*step;
-      stitchLine(head,bodySdf,dark,[[x-.0058,y-.001],[x,y+.0028],[x+.0058,y-.001]],.0037,.0013);
-    }
-  }
-  // Small hooked fabric beak, its wide root tucked into the facial feather V.
-  const bz=front(bodySdf,0,.022);
-  const beakSdf=(x,y,z)=>{
-    const t=THREE.MathUtils.clamp((.044-y)/.040,0,1), width=.010*(1-t*.65);
-    return ellipsoid(x,y-.023,z-(bz+.004+Math.sin(t*Math.PI)*.007),width,.022,.009);
+  const skin=mesh(head,skinGeometry,owlCloth('owl-continuous-cloth',0xffffff,true));
+  owlPlumage(skin,{count:22000,length:.011,face:true});
+  const faceSurface=(x,y)=>front(bodySdf,x,y);
+  for(const side of [-1,1])owlEye(head,bodySdf,side*.052,.105,.0235,faceSurface);
+
+  const bz=faceSurface(0,.070),beakSdf=(x,y,z)=>{
+    const t=THREE.MathUtils.clamp((.095-y)/.049,0,1),width=.0105*(1-t*.60);
+    return superEllipsoid(x,y-.070,z-(bz+.002+Math.sin(t*Math.PI)*.005),width,.025,.008,1.65);
   };
-  mesh(head,sculpt('owl-beak-v5',beakSdf,[0,.023,bz+.008],.075,48),beakMat).castShadow=false;
-  for(const [x,y,a] of [[-.010,-.052,-.20],[.007,-.076,.25],[-.003,-.096,-.12]])ovalPatch(head,bodySdf,dark,x,y,.0034,.0085,a,.0014);
-  for(const s of [-1,1]) {
-    // Thick, downward-turned little wings sit close to the upper belly.
-    const wingSdf=(x,y,z)=>ellipsoid(x,y,z,.042,.058,.043);
-    const wing=mesh(head,sculpt('owl-wing-v5',wingSdf,[0,0,0],.18,56),ivory,[s*.152,.012,-.009],[0,-s*.10,s*.60]);
-    wing.userData.pileDensity=1.8;wing.userData.pileLength=1.8;
-    // The reference's feet disappear under the belly pile.
-    ball(root,ivory,[s*.048,.018,.014],[.027,.018,.031]);
+  mesh(head,sculpt('owl-beak-reference-v12',beakSdf,[0,.070,bz+.005],.070,36),fabric(0x35372f,true)).castShadow=false;
+  const ivory=owlCloth('owl-wing-cloth',0xf3f0e5);
+  for(const side of [-1,1]) {
+    const wingRoot=group(head,[side*.139,-.045,-.001]);wingRoot.rotation.set(-.09,-side*.25,side*.16);
+    const wingSdf=(x,y,z)=>{
+      let d=ellipsoid(x,y,z,.044,.075,.037);
+      for(let i=0;i<3;i++)d=smoothMin(d,ellipsoid(x-(i-1)*.013,y+.034+i*.007,z-.025,.016,.040-i*.003,.017),.009);
+      return d;
+    };
+    const geometry=sculpt('owl-wing-reference-v12',wingSdf,[0,-.007,0],.20,48);
+    const wing=mesh(wingRoot,geometry,ivory);
+    const wingDye=(x,y,z,color)=>{
+      color.set(0xf3f0e5);
+      const fleck=Math.max(Math.exp(-(((x+.014)/.007)**2+((y-.022)/.004)**2)*2.3),Math.exp(-(((x-.010)/.008)**2+((y+.015)/.004)**2)*2.2),Math.exp(-(((x+.005)/.007)**2+((y+.047)/.004)**2)*2.4));
+      return color.lerp(new THREE.Color(0x525a4d),fleck*THREE.MathUtils.smoothstep(z,.005,.023)*.80);
+    };
+    owlPlumage(wing,{count:2600,length:.011,dye:wingDye,seed:3902+(side+1)*113});
+    const foot=mesh(root,new THREE.SphereGeometry(1,24,16),owlCloth('owl-charcoal-feet',0x56554f),[side*.047,.018,.024],[0,side*.10,0],[.025,.017,.030]);
+    owlPlumage(foot,{count:650,length:.006,dye:(x,y,z,color)=>color.set(0x56554f),seed:915+(side+1)*19});
   }
   return head;
 }

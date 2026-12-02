@@ -5,7 +5,7 @@ import {
 } from '../src/quest.js';
 
 const route = ['fox', 'can', 'spring', 'rose'];
-const click = (state, target) => reduceQuest(state, { type: 'interact', target });
+const click = (state, target) => reduceQuest(state, { type: 'interact', target, inReach: true });
 function reach(step) {
   return route.slice(0, step).reduce(click, createQuestState());
 }
@@ -106,5 +106,15 @@ test('contextual hints are read-only, including clicks on locked objects', () =>
       assert.equal(typeof questTargetLabel(state, target), 'string');
     }
     assert.deepEqual(state, before);
+  }
+});
+
+
+test('out-of-reach interactions never advance or reveal the journey', () => {
+  for (let step = 0; step < route.length; step++) {
+    const state = Object.freeze(reach(step));
+    for (const inReach of [false, undefined]) {
+      assert.equal(reduceQuest(state, { type: 'interact', target: route[step], inReach }), state);
+    }
   }
 });
