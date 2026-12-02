@@ -1,0 +1,178 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import * as THREE from 'three';
+import { createSpaceFireworks, SPACE_FIREWORKS_DURATION, SPACE_FIREWORKS_SCORE } from '../src/fireworks.js';
+
+const near = (a, b, epsilon = 1e-6) => assert.ok(Math.abs(a - b) < epsilon, `${a} != ${b}`);
+const create = options => createSpaceFireworks({ scene: new THREE.Scene(), anchor: new THREE.Vector3(0, 12, -70), reducedMotion: false, ...options });
+function digest(geometry) {
+  const hash = createHash('sha256');
+  for (const [name, attribute] of Object.entries(geometry.attributes)) {
+    hash.update(name); hash.update(new Uint8Array(attribute.array.buffer, attribute.array.byteOffset, attribute.array.byteLength));
+  }
+  return hash.digest('hex');
+}
+
+test('the score has seven distinct chapters and a deliberate final 14 seconds', () => {
+  const events = SPACE_FIREWORKS_SCORE;
+  assert.equal(SPACE_FIREWORKS_DURATION, 44);
+  assert.ok(new Set(events.map(e => e.chapter)).size >= 7);
+  assert.ok(new Set(events.map(e => e.kind)).size >= 7);
+  assert.equal(new Set(events.map(e => e.id)).size, events.length);
+  const signatures = events.map(({ kind, origin, radius, tilt, palette }) => JSON.stringify({ kind, origin, radius, tilt, palette }));
+  assert.equal(new Set(signatures).size, events.length, 'no identical burst reused at another time');
+  assert.ok(events.every(e => e.start < 40 && e.start + e.life <= 44 + 1e-6));
+  near(Math.max(...events.map(e => e.start + e.life)), 44);
+  assert.ok(events.some(e => e.kind === 'heart' && e.start >= 30));
+  assert.ok(events.some(e => e.kind === 'star' && e.start >= 36));
+  for (let time = 30; time < 43.9; time += .25) assert.ok(events.some(e => e.start <= time && e.start + e.life > time), `late score is empty at ${time}`);
+  assert.ok(Object.isFrozen(events) && events.every(Object.isFrozen));
+});
+
+test('one bounded particle buffer contains finite data, fitted static formations and safe rendering flags', () => {
+  const scene = new THREE.Scene(), show = create({ scene });
+  try {
+    assert.equal(scene.children.length, 1); assert.equal(show.group.children.length, 1);
+    const points = show.group.children[0], { geometry, material } = points, attr = geometry.attributes;
+    assert.ok(points.isPoints); assert.ok(attr.position.count <= 12000);
+    assert.equal(attr.position.count, show.group.userData.fireworks.particleCount);
+    for (const attribute of Object.values(attr)) {
+      assert.equal(attribute.count, attr.position.count);
+      for (const value of attribute.array) assert.ok(Number.isFinite(value));
+    }
+    for (let i = 0; i < attr.position.count; i++) {
+      const birth = attr.aTiming.getX(i), life = attr.aTiming.getY(i);
+      assert.ok(birth >= 0 && birth < 40); assert.ok(life > 0 && birth + life <= 44.00001);
+      assert.ok(attr.aTiming.getZ(i) > 0, 'drag denominator cannot be zero');
+      assert.ok(attr.aStyle.getX(i) > 0 && attr.aStyle.getY(i) < 1);
+      assert.ok(Math.abs(attr.position.getX(i) + attr.aFormation.getX(i)) < 42);
+      assert.ok(Math.abs(attr.position.getY(i) + attr.aFormation.getY(i)) < 23);
+      assert.ok(Math.abs(attr.position.getZ(i) + attr.aFormation.getZ(i)) < 8);
+    }
+    // Actual birth/lifetime data, not only descriptive chapter timings.
+    let peak = 0;
+    for (let time = 0; time < 44; time += .25) {
+      let live = 0;
+      for (let i = 0; i < attr.position.count; i++) if (time >= attr.aTiming.getX(i) && time < attr.aTiming.getX(i) + attr.aTiming.getY(i)) live++;
+      peak = Math.max(peak, live);
+      if (time >= .75 && time < 43.5) assert.ok(live > 0, `unintended empty interval at ${time}s`);
+    }
+    assert.ok(peak > 1000 && peak < 12000);
+    assert.equal(points.castShadow, false); assert.equal(points.receiveShadow, false);
+    assert.equal(material.depthWrite, false); assert.equal(material.blending, THREE.AdditiveBlending);
+    assert.equal(material.fog, false); assert.equal(points.frustumCulled, false);
+    assert.deepEqual(new THREE.Raycaster().intersectObject(show.group, true), []);
+    const viewport = material.uniforms.uViewport.value;
+    points.onBeforeRender({ getDrawingBufferSize(out) { out.set(1920, 1080); return out; } });
+    assert.equal(material.uniforms.uViewport.value, viewport); near(viewport.y, 1080);
+  } finally { show.dispose(); }
+});
+
+test('world-space anchor and facing are correct even under a transformed parent', () => {
+  const scene = new THREE.Group(); scene.position.set(4, -2, 8); scene.rotation.set(.12, -.4, .07); scene.scale.set(1.5, .8, 1.1);
+  const anchor = new THREE.Vector3(12, 22, -70), original = anchor.clone(), yaw = .37;
+  const show = create({ scene, anchor, yaw });
+  try {
+    scene.updateMatrixWorld(true);
+    near(show.group.getWorldPosition(new THREE.Vector3()).distanceTo(anchor), 0);
+    const direction = new THREE.Vector3(0, 0, 1).transformDirection(show.group.matrixWorld);
+    near(direction.distanceTo(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw))), 0);
+    near(new THREE.Vector3().setFromMatrixScale(show.group.matrixWorld).distanceTo(new THREE.Vector3(1, 1, 1)), 0);
+    assert.deepEqual(anchor, original, 'the caller’s anchor is not mutated');
+  } finally { show.dispose(); }
+});
+
+test('large gaps of at least 30 seconds seek analytically, complete once at 44 and never loop', () => {
+  const a = create(), b = create();
+  try {
+    a.update(100); near(a.elapsed, 0); assert.equal(a.active, false); assert.equal(a.finished, false);
+    a.enter({ elapsed: 2.25, seed: 'shared-room' }); a.update(31.5);
+    b.enter({ elapsed: 33.75, seed: 'shared-room' });
+    near(a.elapsed, b.elapsed); near(a.progress, 33.75 / 44);
+    const ap = a.group.children[0], bp = b.group.children[0];
+    near(ap.material.uniforms.uTime.value, bp.material.uniforms.uTime.value);
+    assert.equal(digest(ap.geometry), digest(bp.geometry));
+    a.update(30); near(a.elapsed, 44); near(a.progress, 1);
+    assert.equal(a.finished, true); assert.equal(a.active, false); assert.equal(a.group.visible, false);
+    a.update(300); near(a.elapsed, 44); assert.equal(a.active, false);
+    a.setTime(10); near(a.elapsed, 10); assert.equal(a.active, true, 'explicit seek can rewind a naturally ended performance');
+    a.exit({ immediate: true }); a.setTime(2); assert.equal(a.active, false, 'sync cannot resurrect an exited performance');
+    a.enter({ elapsed: 50 }); near(a.elapsed, 44); assert.equal(a.finished, true); assert.equal(a.active, false);
+  } finally { a.dispose(); b.dispose(); }
+});
+
+test('replays reuse every object and buffer; equal seeds reproduce the score without timers', () => {
+  const originalTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = () => { throw new Error('Fireworks must use the host clock.'); };
+  let show;
+  try {
+    show = create();
+    const points = show.group.children[0], geometry = points.geometry, material = points.material;
+    const buffers = Object.fromEntries(Object.entries(geometry.attributes).map(([name, attr]) => [name, attr.array]));
+    show.enter({ seed: 42 }); const first = digest(geometry);
+    for (let replay = 0; replay < 8; replay++) {
+      show.enter({ seed: 42 });
+      for (let frame = 0; frame < 90; frame++) show.update(.5);
+      assert.equal(show.finished, true); show.exit({ immediate: true });
+      assert.equal(show.group.children.length, 1); assert.equal(show.group.children[0], points);
+      assert.equal(points.geometry, geometry); assert.equal(points.material, material);
+      assert.equal(digest(geometry), first);
+      for (const [name, array] of Object.entries(buffers)) assert.equal(geometry.attributes[name].array, array);
+    }
+    show.enter({ seed: 43 }); assert.notEqual(digest(geometry), first);
+    show.enter({ seed: 42 }); assert.equal(digest(geometry), first);
+  } finally { show?.dispose(); globalThis.setTimeout = originalTimeout; }
+});
+
+test('exit has one bounded fade and immediate cleanup does not wait for another frame', () => {
+  const show = create();
+  try {
+    show.enter({ elapsed: 20 }); show.exit(); assert.equal(show.active, true);
+    const material = show.group.children[0].material;
+    show.update(.4); assert.ok(material.uniforms.uOpacity.value > 0 && material.uniforms.uOpacity.value < 1);
+    show.exit(); show.update(.41); assert.equal(show.active, false, 'repeated exit cannot restart the fade');
+    near(show.elapsed, 20); assert.equal(show.finished, false);
+    show.enter({ elapsed: 37 }); show.exit({ immediate: true });
+    assert.equal(show.group.visible, false); near(material.uniforms.uOpacity.value, 0);
+    show.update(35); near(show.elapsed, 37); assert.equal(show.active, false);
+    assert.equal(show.setTime(NaN), false); show.update(Infinity); near(show.elapsed, 37);
+  } finally { show.dispose(); }
+});
+
+test('reduced motion selects stationary formations, follows the same 44-second score and removes its media listener', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia'), listeners = new Set();
+  Object.defineProperty(globalThis, 'matchMedia', { configurable: true, value: () => ({
+    matches: true, addEventListener(type, callback) { assert.equal(type, 'change'); listeners.add(callback); },
+    removeEventListener(type, callback) { assert.equal(type, 'change'); listeners.delete(callback); },
+  }) });
+  let show;
+  try {
+    show = createSpaceFireworks({ scene: new THREE.Scene(), anchor: new THREE.Vector3() });
+    const points = show.group.children[0], formations = points.geometry.attributes.aFormation.array.slice();
+    assert.equal(points.material.uniforms.uReducedMotion.value, true); assert.equal(listeners.size, 1);
+    show.enter(); show.update(31); near(show.elapsed, 31); assert.equal(show.active, true);
+    assert.deepEqual(points.geometry.attributes.aFormation.array, formations, 'gentle mode uses fixed formation coordinates');
+    for (const callback of listeners) callback({ matches: false }); assert.equal(points.material.uniforms.uReducedMotion.value, false);
+    for (const callback of listeners) callback({ matches: true }); assert.equal(points.material.uniforms.uReducedMotion.value, true);
+    show.update(13); assert.equal(show.finished, true); assert.equal(show.active, false);
+    show.dispose(); assert.equal(listeners.size, 0);
+  } finally {
+    show?.dispose();
+    if (previous) Object.defineProperty(globalThis, 'matchMedia', previous); else delete globalThis.matchMedia;
+  }
+});
+
+test('dispose releases only owned GPU resources once and prevents later resurrection', () => {
+  const scene = new THREE.Scene(), show = create({ scene }), other = create({ scene });
+  const points = show.group.children[0]; let geometryDisposals = 0, materialDisposals = 0, otherDisposals = 0;
+  points.geometry.addEventListener('dispose', () => geometryDisposals++); points.material.addEventListener('dispose', () => materialDisposals++);
+  other.group.children[0].geometry.addEventListener('dispose', () => otherDisposals++);
+  try {
+    show.enter(); show.update(7); show.dispose(); show.dispose(); show.update(40);
+    assert.equal(show.enter(), false); assert.equal(show.setTime(10), false); assert.equal(show.exit(), false);
+    assert.equal(show.group.parent, null); assert.equal(show.group.visible, false); assert.equal(show.group.children.length, 0);
+    assert.equal(geometryDisposals, 1); assert.equal(materialDisposals, 1); assert.equal(otherDisposals, 0);
+    other.enter({ elapsed: 38 }); assert.equal(other.active, true); assert.deepEqual(scene.children, [other.group]);
+  } finally { show.dispose(); other.dispose(); }
+});

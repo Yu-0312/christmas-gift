@@ -76,7 +76,7 @@ export async function handleCoopRequest(request,{store,now=()=>Date.now(),crypto
           self.pose.active=true;
         }else{
           if(pose&&fresh)applyPose(next,self,pose);
-          acks=applyCommands(next,self,commands);
+          acks=applyCommands(next,self,commands,time);
         }
       }
       next.revision=current.revision+1;

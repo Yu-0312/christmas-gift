@@ -137,11 +137,13 @@ test('the actual letter translates while hidden and visible without revealing or
     assert.equal(letter.classList.contains('show'), false);
   };
   const verifyTW = () => {
+    assert.equal(letter.querySelector('.letter-greeting').textContent, '聖誕節快樂');
     assert.equal(letter.querySelector('.letter-overline span').textContent, '給依依的一封星光信');
     assert.equal(copy.textContent, '宇宙很大，我最喜歡的風景，是妳坐在我身旁。');
     assert.equal(letter.querySelector('.letter-sign').textContent, '聖誕快樂，我的依依。');
   };
   const verifyCN = () => {
+    assert.equal(letter.querySelector('.letter-greeting').textContent, '圣诞节快乐');
     assert.equal(letter.querySelector('.letter-overline span').textContent, '给依依的一封星光信');
     assert.equal(copy.textContent, '宇宙很大，我最喜欢的风景，是你坐在我身旁。');
     assert.equal(letter.querySelector('.letter-sign').textContent, '圣诞快乐，我的依依。');

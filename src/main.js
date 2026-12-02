@@ -16,6 +16,8 @@ import { buildGifts, gifts, openGift, resetGifts, updateGifts, setToyPointMode }
 import { buildShip, SHIP, DOME } from './ship.js';
 import { buildRoof, ROOF } from './roof.js';
 import { createForeverMoment } from './forever.js';
+import { createSpaceFireworks } from './fireworks.js';
+import { createRooftopShow, createRooftopShowClock } from './rooftop-show.js';
 import { buildRosePlanet, ROSE } from './roseplanet.js';
 import { Player } from './player.js';
 import { unlockAudio, setMuted, audio, sfxWhoosh, sfxWire, sfxPop, sfxChimeArp, sfxSoft, sfxBalloonPop, sfxHiss, sfxStep } from './audio.js';
@@ -593,13 +595,40 @@ async function init() {
     state.shadowDirty = true;
   }
 
-  // ---------------- sit beside the boy: "forever" ----------------
+  // ---------------- a shared sky, then a private Christmas letter ----------------
   const foreverEl = document.getElementById('forever');
+  // Face across the greenhouse, through its long glass wall. Looking along the
+  // old bench yaw put the bridge and repeated roof ribs across the whole show.
+  const fireworksYaw = 0;
   const foreverMoment = createForeverMoment({
     scene,
-    anchor: roof.seat.pos.clone().add(new THREE.Vector3(.12, .24, -1.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), roof.seat.yaw)),
-    yaw: roof.seat.yaw,
+    anchor: roof.seat.pos.clone().add(new THREE.Vector3(.12, .24, -1.55)),
+    yaw: fireworksYaw,
   });
+  const spaceFireworks = createSpaceFireworks({
+    scene,
+    anchor: roof.seat.pos.clone().add(new THREE.Vector3(0, 26, -80)),
+    yaw: fireworksYaw,
+  });
+  const rooftopShow = createRooftopShow({
+    fireworks: spaceFireworks,
+    finale: {
+      show() {
+        foreverEl.classList.remove('out'); foreverEl.classList.add('show');
+        foreverEl.setAttribute('aria-hidden', 'false');
+        foreverMoment.enter();
+      },
+      hide() {
+        foreverEl.classList.remove('show'); foreverEl.classList.add('out');
+        foreverEl.setAttribute('aria-hidden', 'true');
+        foreverMoment.exit({ immediate: true });
+      },
+    },
+    onFinish() { sfxChimeArp(784, 0.06); },
+  });
+  const rooftopClock = createRooftopShowClock(rooftopShow);
+  app.syncCoopFireworks = (show, serverNow) => rooftopClock.sync(show, serverNow);
+  app.clearCoopFireworks = () => { rooftopShow.exit(); rooftopClock.reset(); };
   app.seated = false;
   app.sitBeside = (seat) => {
     if (app.seated || app.transition) return;
@@ -607,7 +636,8 @@ async function init() {
     player.vel.set(0, 0, 0);
     app.seatReturn = { pos: player.pos.clone(), yaw: player.yaw, pitch: player.pitch };
     const start = camera.position.clone(), q0 = camera.quaternion.clone();
-    const qEnd = new THREE.Quaternion().setFromEuler(new THREE.Euler(seat.pitch, seat.yaw, 0, 'YXZ'));
+    const watchPitch = .32;
+    const qEnd = new THREE.Quaternion().setFromEuler(new THREE.Euler(watchPitch, fireworksYaw, 0, 'YXZ'));
     roof.boy.attention = 1;
     sfxSoft();
     app.transition = {
@@ -618,11 +648,11 @@ async function init() {
         camera.quaternion.copy(q0.clone().slerp(qEnd, e));
       },
       done() {
-        player.seat = seat.pos.clone(); player.setLook(seat.yaw, seat.pitch);
-        foreverEl.classList.remove('out'); foreverEl.classList.add('show');
-        foreverEl.setAttribute('aria-hidden', 'false');
-        foreverMoment.enter();
-        sfxChimeArp(784, 0.06);
+        player.seat = seat.pos.clone(); player.setLook(fireworksYaw, watchPitch);
+        rooftopClock.advance();
+        rooftopShow.watch();
+        if (app.coop?.active) app.coop.fireworks();
+        else rooftopClock.startLocal();
       },
     };
   };
@@ -631,9 +661,8 @@ async function init() {
     const interrupted = app.transition?.kind === 'seat';
     if (interrupted) app.transition = null;
     app.seated = false; player.seat = null; roof.boy.attention = 0;
-    foreverEl.classList.remove('show'); foreverEl.classList.add('out');
-    foreverEl.setAttribute('aria-hidden', 'true');
-    foreverMoment.exit();
+    app.coop?.cancelFireworks?.();
+    rooftopShow.unwatch();
     const back = app.seatReturn;
     if (back) {
       player.pos.copy(back.pos);
@@ -811,6 +840,8 @@ async function init() {
       if (a.every) { a.acc += dt; if (a.acc < a.every) continue; a.acc = 0; }
       a.fn(t, dt);
     }
+    rooftopShow.setVisible(app.started && (player.level === 1 || state.outside) && !app.atRose && !app.transition);
+    rooftopClock.advance();
     tree.update(t, dt); bed.update(t, dt); ship.update(t); roof.update(t, dt, camera.position); foreverMoment.update(dt); rosePlanet.update(t, dt); updateHeld(t);
     fx.update(dt, t); updateGifts(dt, t); balloons.update(dt, t);
     app.coop.update(dt,t);

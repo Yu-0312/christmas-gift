@@ -11,7 +11,9 @@ const ZONES = new Set(['cabin', 'roof', 'planet', 'space', 'transit']);
 // HULL's outer railing collider faces, not the smaller glass dome footprint.
 // Keep this renderer-free contract aligned with src/roof.js via geometry tests.
 export const ROOF_BOUNDS = { x0: -21.4, x1: 19.4, z0: -3.95, z1: 12.9, floorY: 7.66 };
-const COMMANDS = new Set(['open', 'hold', 'drop', 'zero', 'quest', 'resetGifts', 'resetQuest']);
+export const FIREWORKS_SEAT = [3.08, 7.66, 5.83];
+export const FIREWORKS_DURATION = 44; // Seconds; startAt and serverNow use Unix milliseconds.
+const COMMANDS = new Set(['open', 'hold', 'drop', 'zero', 'quest', 'resetGifts', 'resetQuest', 'fireworks']);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const vector = (value, length) => Array.isArray(value) && value.length === length && value.every(Number.isFinite);
 const length = p => Math.hypot(...p);
@@ -95,7 +97,7 @@ export function cleanCommands(commands = []) {
   return commands.map(command => {
     objectBody(command, ['id','type','gift','target','position','value']);
     if (!Number.isSafeInteger(command.id) || command.id < 1 || !COMMANDS.has(command.type)) invalid('invalid_command', 'Commands need a positive sequence id and supported type.');
-    const allowed = ['id','type',...({open:['gift'],hold:['gift'],drop:['gift','position'],zero:['value'],quest:['target'],resetGifts:[],resetQuest:[]}[command.type])];
+    const allowed = ['id','type',...({open:['gift'],hold:['gift'],drop:['gift','position'],zero:['value'],quest:['target'],resetGifts:[],resetQuest:[],fireworks:[]}[command.type])];
     if (Object.keys(command).some(key=>!allowed.includes(key))) invalid('invalid_command', 'Unsupported command field.');
     if (['open','hold','drop'].includes(command.type) && (!Number.isInteger(command.gift)||command.gift<0||command.gift>=GIFT_POSITIONS.length)) invalid('invalid_gift', 'Unknown gift.');
     if (command.type==='zero' && typeof command.value!=='boolean') invalid('invalid_command', 'Zero gravity requires a boolean value.');
@@ -106,7 +108,7 @@ export function cleanCommands(commands = []) {
 }
 
 export function createWorld() {
-  return {opened:Array(12).fill(false),heldBy:Array(12).fill(null),placed:Array(12).fill(null),zeroG:false,quest:createQuestState(),canHolder:null};
+  return {opened:Array(12).fill(false),heldBy:Array(12).fill(null),placed:Array(12).fill(null),zeroG:false,quest:createQuestState(),canHolder:null,fireworks:null};
 }
 export const defaultPose = () => ({zone:'cabin',position:[0,0,2.35],quaternion:[0,1,0,0],local:null,speed:0,seated:false,wave:false,active:true});
 export function createParticipant(id, tokenHash, name, style, now) {
@@ -144,7 +146,7 @@ export function applyPose(room, player, pose) {
 }
 
 function commandError(code) { return {ok:false,error:code}; }
-function execute(room, player, command) {
+function execute(room, player, command, now) {
   const world=room.world,index=command.gift;
   if (!player.pose.active || player.left) return commandError('inactive');
   if (['open','hold'].includes(command.type) && !nearGift(room,player,index)) return commandError('out_of_reach');
@@ -166,6 +168,16 @@ function execute(room, player, command) {
     case 'zero':
       if(!available(player,'cabin'))return commandError('wrong_zone');
       world.zeroG=command.value;return {ok:true};
+    case 'fireworks':
+      if(!available(player,'roof'))return commandError('wrong_zone');
+      if(!player.pose.seated)return commandError('not_seated');
+      if(distanceXZ(player.pose.position,FIREWORKS_SEAT)>1.6)return commandError('out_of_reach');
+      // The winning room CAS selects one show for both visitors. A losing
+      // simultaneous start reuses it on retry; snapshots never restart it.
+      if(!world.fireworks || now>=world.fireworks.startAt+FIREWORKS_DURATION*1000){
+        world.fireworks={id:`${room.roomId}:${player.id}:${command.id}`,startAt:now,duration:FIREWORKS_DURATION};
+      }
+      return {ok:true};
     case 'quest': {
       const target=command.target;
       if(!nearQuest(player,target))return commandError('out_of_reach');
@@ -196,19 +208,19 @@ function execute(room, player, command) {
   }
 }
 
-export function applyCommands(room, player, commands) {
+export function applyCommands(room, player, commands, now) {
   return commands.map(command=>{
     const cached=player.ackHistory.find(ack=>ack.id===command.id);
     if(cached)return structuredClone(cached);
     if(command.id<=player.lastCommandId)return {id:command.id,ok:false,error:'stale_command'};
     if(command.id!==player.lastCommandId+1)return {id:command.id,ok:false,error:'sequence_gap'};
-    const ack={id:command.id,...execute(room,player,command)};
+    const ack={id:command.id,...execute(room,player,command,now)};
     player.lastCommandId=command.id;player.ackHistory.push(ack);
     if(player.ackHistory.length>64)player.ackHistory.shift();
     return structuredClone(ack);
   });
 }
 export function publicSnapshot(room, self, now, acks = []) {
-  return {roomId:room.roomId,selfId:self.id,hostId:room.hostId,revision:room.revision,lastCommandId:self.lastCommandId,
-    world:structuredClone(room.world),players:room.players.filter(p=>!p.left&&now-p.lastSeen<PRESENCE_TTL).map(p=>({id:p.id,name:p.name,style:p.style,pose:structuredClone(p.pose),lastSeen:p.lastSeen})),acks};
+  return {roomId:room.roomId,selfId:self.id,hostId:room.hostId,revision:room.revision,lastCommandId:self.lastCommandId,serverNow:now,
+    world:structuredClone({...room.world,fireworks:room.world.fireworks??null}),players:room.players.filter(p=>!p.left&&now-p.lastSeen<PRESENCE_TTL).map(p=>({id:p.id,name:p.name,style:p.style,pose:structuredClone(p.pose),lastSeen:p.lastSeen})),acks};
 }

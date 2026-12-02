@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CoopClient } from './coop-client.js';
+import { createCoopFireworksIntent } from './coop-fireworks.js';
 import { createCoopUI } from './coop-ui.js';
 import { createCoopAvatar, animateCoopAvatar, disposeCoopAvatar } from './co-op-avatar.js';
 import { gifts, openGift, resetGifts } from './gifts.js';
@@ -40,7 +41,13 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
     }
     return {zone,position:pos.toArray(),quaternion:q.toArray(),local,speed:Math.min(speed,5),seated:!!app.seated,wave:performance.now()<waveUntil,active:!!app.started};
   }
-  const client=new CoopClient({getPose,onSnapshot:applySnapshot,onStatus(kind){ui?.status(kind);if(kind==='solo'||kind==='expired')cleanupRemote();}});
+  const client=new CoopClient({getPose,onSnapshot:applySnapshot,onStatus(kind){ui?.status(kind);if(kind==='solo'||kind==='expired')cleanupRemote();else if(kind==='connected')fireworksIntent.connected();}});
+  const fireworksIntent=createCoopFireworksIntent({
+    client,
+    canStart:()=>!!app.started&&!!app.seated&&!!player.seat&&!app.transition&&!app.atRose&&!state.outside&&player.level===1,
+    onWaiting:()=>fx.toast('正在重新連線；留在座位上，連上後會開始煙火。'),
+    onDenied:()=>fx.toast('煙火還沒開始。請起身，再坐到他身邊。'),
+  });
   async function command(type,fields={}){
     const ack=await client.command(type,fields);
     if(!ack.ok){
@@ -50,6 +57,8 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
     return ack;
   }
   function cleanupRemote(){
+    fireworksIntent.cancel();
+    app.clearCoopFireworks?.();
     if(remote){scene.remove(remote);disposeCoopAvatar(remote);remote=null;remoteId=null;state.shadowDirty=true;}
     // Return any remote-held toy to its last known cabin position when leaving.
     for(const gift of gifts){if(gift.toy.held&&gift.toy!==app.held){gift.toy.held=false;gift.toy.floater.enabled=true;gift.toy.wrapper.scale.setScalar(1);}}
@@ -87,6 +96,7 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
       if(state.zeroG!==world.zeroG)rawZero(world.zeroG);
       app.applyCoopQuest?.(world.quest);
       applyCoopCanVisual(rosePlanet, world);
+      app.syncCoopFireworks?.(world.fireworks ?? null, data.serverNow);
       const peer=data.players.find(p=>p.id!==data.selfId);
       if(peer&&(!remote||peer.id!==remoteId||peer.style!==remoteStyle)){
         if(remote){scene.remove(remote);disposeCoopAvatar(remote);}
@@ -110,6 +120,8 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
   const api={
     get active(){return client.active;},get applying(){return applying;},client,
     open(gift){return command('open',{gift:gift.i});},
+    fireworks(){return fireworksIntent.request();},
+    cancelFireworks(){fireworksIntent.cancel();},
     async quest(target){
       const before=app.getQuestState().stage;
       if(['fill-can','water-rose'].includes(before)&&['spring','rose'].includes(target)&&snapshot?.world.canHolder!==client.session?.selfId){
