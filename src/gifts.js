@@ -229,6 +229,8 @@ export function nearestGiftInReach() {
 }
 
 export function openGift(gift, fx) {
+  const coop=window.__app?.coop;
+  if(coop?.active&&!coop.applying)return coop.open(gift);
   if (gift.opened) return;
   gift.opened = true; gift.fired = false; gift.fx = fx;
   gift.openT = 0;

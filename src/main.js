@@ -22,6 +22,7 @@ import { unlockAudio, setMuted, audio, sfxWhoosh, sfxWire, sfxPop, sfxChimeArp, 
 import { PlanetWalker } from './planet-walk.js';
 import { tr, setLang, initLang, i18n, onLanguageChange } from './i18n.js';
 import { createQuestState, reduceQuest, questPage, questTargetLabel, questFeedback } from './quest.js';
+import { installCoop } from './coop.js';
 
 // The downloadable edition embeds these resources, so file:// needs no server.
 const embeddedAssets = typeof __GIFT_ASSETS__ === 'undefined' ? null : __GIFT_ASSETS__;
@@ -153,7 +154,7 @@ async function init() {
 
   // player
   const player = new Player(camera, canvas);
-  const walker = new PlanetWalker({ camera, canvas, navigation: rosePlanet.navigation, isActive: () => app.atRose && !app.transition && !app.dialogueOpen, onStep: () => sfxStep(.45) });
+  const walker = new PlanetWalker({ camera, canvas, navigation: rosePlanet.navigation, isActive: () => app.atRose && !app.transition && !app.dialogueOpen && !app.coopPanelOpen, onStep: () => sfxStep(.45) });
   app.player = player;
   player.setLook(0, -0.04);
 
@@ -229,7 +230,7 @@ async function init() {
   }
   const SPACE_LABEL = { roof: '點擊 · 降落到頂樓溫室', window: '點擊 · 穿過舷窗回到生活艙', planet: '點擊 · 前往那顆小小的星球' };
   function doClick(ndc) {
-    if (app.dialogueOpen) return;
+    if (app.dialogueOpen || app.coopPanelOpen) return;
     if (app.seated) { app.standUp(); return; }
     if (state.outside && !app.transition) {
       const k = pickSpace(ndc);
@@ -436,7 +437,7 @@ async function init() {
   function closeDialogue() {
     app.dialogueOpen = false; dialogueSource = null;
     document.getElementById('dialogue').hidden = true;
-    player.enabled = true; player.keys.clear();
+    player.enabled = !app.coopPanelOpen; player.keys.clear();
   }
   function renderQuest() {
     const page = questPage(questState, tr);
@@ -453,8 +454,23 @@ async function init() {
     }
   }
   app.getQuestState = () => ({ ...questState });
+  app.applyCoopQuest = next => {
+    if(next.stage===questState.stage)return;
+    const reset=next.stage==='meet-fox';questState={...next};
+    if(reset){rosePlanet.resetQuest?.();rosePlanet.setOpen?.(false);roseMsg.classList.remove('show','out');roseMsg.setAttribute('aria-hidden','true');}
+    renderQuest();
+  };
+  app.coopQuestFeedback = target => showDialogue(target==='fox'?'狐狸':'旅途中的發現',questFeedback(questState,target));
+  app.finishCoopQuest = (target,before) => {
+    if(!app.atRose||app.transition)return;
+    sfxChimeArp(659,.04);
+    if(questState.complete&&target==='rose'&&inPlanetReach('rose'))app.roseEgg();
+    else if(target==='fox'&&before==='meet-fox')showDialogue('狐狸',questPage(questState).clue);
+    else fx.toast(target==='can'?'把水壺抱穩，沿著小徑繼續走吧。':'手記留下了一段一起探索的時光。');
+  };
   app.resetQuest = () => {
     if (app.transition || !app.atRose || !questState.complete) return false;
+    if(app.coop?.active){app.coop.resetQuest();return true;}
     questState = reduceQuest(questState, { type: 'reset' });
     rosePlanet.resetQuest?.(); rosePlanet.setOpen?.(false);
     roseMsg.classList.remove('show', 'out'); roseMsg.setAttribute('aria-hidden', 'true');
@@ -476,6 +492,7 @@ async function init() {
       showDialogue('小王子', questState.complete ? '謝謝妳願意為她停留。今晚的星星，好像比昨天更溫柔了。' : '我喜歡慢慢走，這樣才不會錯過草叢裡的小小聲音。妳也聽見了嗎？');
       return true;
     }
+    if(app.coop?.active){app.coop.quest(target);return true;}
     const next = reduceQuest(questState, { type: 'interact', target, inReach: true });
     if (next === questState) {
       if (questState.complete && target === 'rose') app.roseEgg();
@@ -691,7 +708,7 @@ async function init() {
   };
   // ---------------- keyboard ----------------
   window.addEventListener('keydown', (e) => {
-    if (!app.started) return;
+    if (!app.started || app.coopPanelOpen) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
     unlockAudio();
     player.keys.add(e.code);
@@ -740,6 +757,7 @@ async function init() {
     canvas.style.cursor = '';
   });
   document.querySelectorAll('button').forEach((b) => b.addEventListener('mouseup', () => b.blur()));
+  installCoop({app,scene,camera,player,walker,rosePlanet,fx});
 
 
   // ---------------- warm-up: compile shaders before the first visible frame ----------------
@@ -795,6 +813,7 @@ async function init() {
     }
     tree.update(t, dt); bed.update(t, dt); ship.update(t); roof.update(t, dt, camera.position); foreverMoment.update(dt); rosePlanet.update(t, dt); updateHeld(t);
     fx.update(dt, t); updateGifts(dt, t); balloons.update(dt, t);
+    app.coop.update(dt,t);
     earth.userData.uniforms.uTime.value = t;
     earth.userData.uniforms.uCloudShift.value = (earth.userData.uniforms.uCloudShift.value + dt * 0.0006) % 1;
     earth.userData.earth.rotation.y += dt * 0.0006; earth.userData.clouds.rotation.y = earth.userData.earth.rotation.y;
