@@ -359,7 +359,7 @@ function makeToyWrapper(scene, gift, manifest) {
   scene.add(wrapper);
   const inner = new THREE.Group(); wrapper.add(inner); inner.scale.setScalar(0.001);
   const body = new THREE.Group(); inner.add(body);
-  const straight = gift.def.toy === 'bunny' && !gift.def.legacy;
+  const straight = gift.def.toy === 'bunny'; // bunny heads always sit level
   const toy = { wrapper, inner, body, tilt: straight ? 0 : rr(-0.05, 0.05), headTilt: straight ? 0 : (rnd() < 0.5 ? -1 : 1) * rr(0.04, 0.09), breath: rnd() * 6, head: null, points: null, mesh: null, pokeT: -1, straight };
   const fx = window.__app.fx;
   fx.addFloater(wrapper, { hover: rr(0.8, 1.7) });

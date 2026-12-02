@@ -616,3 +616,7 @@ export function createPlush(kind,toy,variant={}) {
   root.traverse(o=>{if(o.isMesh)o.receiveShadow=false;});
   return root;
 }
+
+// Shared sculpting kit, so the original gift designs in legacy-plush.js use
+// the same implicit surfaces, projected embroidery and combed pile.
+export const plushKit={sculpt,front,fabric,knittedFabric,smoothMin,ellipsoid,superEllipsoid,mesh,group,ovalPatch,stitchLine,plushSeam,softClothPatch,addShortPile,batch,materialCache};
