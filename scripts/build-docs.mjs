@@ -14,7 +14,7 @@ const filenames = [
 // by protected tokens before these regional terminology choices are applied.
 const mainlandWording = [
   ['私人保存库', '私有仓库'], ['私人储存库', '私有仓库'],
-  ['私人 GitHub', '私有 GitHub 仓库'], ['建置', '构建'],
+  ['私人 GitHub', '私有 GitHub 仓库'], ['保存库', '仓库'], ['建置', '构建'],
   ['单档', '单文件'], ['预设', '默认'], ['压缩档', '压缩包'],
   ['本机', '本地'], ['捷径', '快捷方式'], ['终端机', '终端'],
   ['保存空间', '存储空间'], ['启动档', '启动脚本'],

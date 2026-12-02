@@ -1,6 +1,6 @@
 [繁體中文](README.md) · [简体中文](README.zh-CN.md)
 
-# 给依依的圣诞礼物 · 星间漫步版
+# 圣诞节礼物 · 星间漫步版
 
 一艘可以漫步、拆礼物、抱玩偶与飞向 B-612 的圣诞飞船。雪鸮、轻松熊、米菲兔，以及星球上的小王子和狐狸，都以柔软可爱的布偶风格陪你探索；藏在旅程里的小惊喜，留给你亲手发现。
 
@@ -24,11 +24,11 @@
 
 请使用支持 **WebGL2**、已激活 **GPU／硬件加速**的现代桌面浏览器，并搭配键盘与鼠标或触摸板。这是实时 3D 场景；手机与平板尚未提供纯触摸行走，完整游玩仍需键盘，也不保证所有旧电脑、旧浏览器或 GPU 都能顺畅运行。若画面无法显示，可先更新浏览器、确认硬件加速已打开，再重新打开游戏。
 
-### 从私有 GitHub 仓库 下载与分享
+### 从 GitHub 下载与分享
 
-源代码与游玩成品存放于私有仓库：[Yu-0312/yiyi-christmas-gift](https://github.com/Yu-0312/yiyi-christmas-gift)。只有已获授权的 GitHub 帐号能打开与下载。登录后，选择 **Code → Download ZIP**，再依上面的步骤完整解压。
+源代码与游玩成品存放于公开仓库：[Yu-0312/christmas-gift](https://github.com/Yu-0312/christmas-gift)。任何人都能打开与下载，不需要 GitHub 帐号。选择 **Code → Download ZIP**，或前往 [Releases 下载完整成品](https://github.com/Yu-0312/christmas-gift/releases/latest)，再依上面的步骤完整解压。
 
-也可以将下载的 ZIP 直接分享给依依。收到 ZIP 的人不必拥有 GitHub 帐号，解压后即可在自己的电脑游玩；单独分享私有仓库网址则仍需要帐号授权。
+可以直接分享仓库网址或下载的 ZIP。收到 ZIP 的人解压后即可在自己的电脑游玩。
 
 ## 给依依的小提示
 
@@ -183,7 +183,7 @@ python3 -m http.server --bind 127.0.0.1 --directory dist 8080
 
 ## 参考与素材
 
-- 基础项目：用户提供的「給依依的聖誕禮物.zip」，以及粉丝群分享的深空圣诞飞船提示词与[工作流程保存库](https://github.com/gcz123123/douyin-3d-web-production)。
+- 基础项目：用户提供的「給依依的聖誕禮物.zip」，以及粉丝群分享的深空圣诞飞船提示词与[工作流程仓库](https://github.com/gcz123123/douyin-3d-web-production)。
 - 模型制作与处理参考：[腾讯官方 Hunyuan3D-2.1 Space](https://huggingface.co/spaces/tencent/Hunyuan3D-2.1)、[glTF Transform 官方文档](https://gltf-transform.dev/)。前者可供后续建模流程参考，本版未导入其生成模型；后者用于本项目 GLB 整理工具。
 - 星球与探索构想：[Sac 的实际教学文章](https://x.com/i/article/2110601994578866176)、[原作展示](https://x.com/Saccc_c/status/2109962425512734739)；参考其构想，重新制作本礼物的场景与流程。
 - 米菲兔造型：[Bon Ton Toys 经典橘色连衣裙米菲兔](https://www.bontontoys.com/products/miffy-dutch-orange-dress-24-cm-9-5-orange)。
