@@ -139,13 +139,16 @@ function paddedLock(g,mat,points,width,depth=.013,roundness=.67){
   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();add(g,geo,mat);
 }
 // Broad padded felt clumps: a closed leaf with a low soft ridge, not hair strands.
-function feltLeaf(g,mat,points,width,depth=.006){
+function feltLeaf(g,mat,points,width,depth=.006,surface){
   const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),rows=18,cols=8,p=[],uv=[],idx=[];
   for(let face=0;face<2;face++)for(let i=0;i<=rows;i++){
     const t=i/rows,c=curve.getPoint(t),w=.0015+width*Math.pow(Math.sin(Math.PI*t),.62);
-    for(let j=0;j<=cols;j++){const u=j/cols*2-1,h=face===0?depth*(1-u*u)*Math.sin(Math.PI*t):-.003;p.push(c.x+u*w,c.y,c.z+h);uv.push(j/cols,t);if(i<rows&&j<cols){const a=face*(rows+1)*(cols+1)+i*(cols+1)+j;face===0?idx.push(a,a+1,a+cols+1,a+1,a+cols+2,a+cols+1):idx.push(a,a+cols+1,a+1,a+1,a+cols+1,a+cols+2);}}
+    for(let j=0;j<=cols;j++){const u=j/cols*2-1,x=c.x+u*w,h=face===0?.0012+depth*(1-u*u)*Math.sin(Math.PI*t):-.0007;p.push(x,c.y,(surface?surface(x,c.y):c.z)+h);uv.push(j/cols,t);if(i<rows&&j<cols){const a=face*(rows+1)*(cols+1)+i*(cols+1)+j;face===0?idx.push(a,a+1,a+cols+1,a+1,a+cols+2,a+cols+1):idx.push(a,a+cols+1,a+1,a+1,a+cols+1,a+cols+2);}}
   }
-  const off=(rows+1)*(cols+1);for(let i=0;i<rows;i++)for(const j of[0,cols]){const a=i*(cols+1)+j,b=a+cols+1;idx.push(a,b,a+off,b,b+off,a+off);}
+  const off=(rows+1)*(cols+1);for(let i=0;i<rows;i++)for(const j of[0,cols]){const a=i*(cols+1)+j,b=a+cols+1;j===0?idx.push(a,b,a+off,b,b+off,a+off):idx.push(a,a+off,b,b,a+off,b+off);}
+  // Close both narrow ends too; the lining is a thin padded applique, not an
+  // open sheet whose reverse side can disappear from a three-quarter view.
+  for(const end of[0,rows])for(let j=0;j<cols;j++){const a=end*(cols+1)+j;end===0?idx.push(a,a+off,a+1,a+1,a+off,a+off+1):idx.push(a,a+1,a+off,a+1,a+off+1,a+off);}
   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();add(g,geo,mat);
 }
 function capsuleDistance(px,py,pz,c){
@@ -175,6 +178,7 @@ function seamArc(g,mat,center,radii,start,end,steps=22){
 export function createPrince(){
   const g=new THREE.Group();g.name='little-prince';
   const skin=plush(0xf1d7b6),green=plush(0x6c8855),lightGreen=plush(0x91a772),gold=plush(0xe3bd58),hair=plush(0xdbb359),hairLight=plush(0xe6c575),boot=plush(0x8b7156),cream=plush(0xf1dec0),dark=thread(0x342b27),seam=thread(0xab936c),greenThread=thread(0x526d43),yellowThread=thread(0xcaa24a),browThread=thread(0xa98a55),smileThread=thread(0x805c4b),hemThread=thread(0xd2ad53);
+  green.name='prince-coat-hem';greenThread.name='prince-garment-stitch';dark.name='prince-embroidery';
   green.map=lightGreen.map=gold.map=wovenMap;
   hair.name='prince-felt-hair';
   const garment=plush(0xffffff,{vertexColors:true,map:wovenMap,sheenColor:green.sheenColor.clone()});
@@ -189,19 +193,21 @@ export function createPrince(){
     const y=dressedBody.attributes.position.getY(i),jacket=THREE.MathUtils.smoothstep(y,.418,.470);
     garmentColor.copy(trouserColor).lerp(jacketColor,jacket).toArray(bodyColors,i*3);
   }
-  dressedBody.setAttribute('color',new THREE.Float32BufferAttribute(bodyColors,3));add(g,dressedBody,garment);
+  dressedBody.setAttribute('color',new THREE.Float32BufferAttribute(bodyColors,3));const bodyMesh=add(g,dressedBody,garment);
   // A lightly flared, stuffed jacket hem gives the prince a readable little
   // coat instead of a straight all-in-one suit. Its closed rolled edge and
   // centre-front notch remain soft; the shorter visible trousers still meet
   // the same shoes, so the feet and overall height do not move.
-  const coatProfile=[[.149,.665],[.176,.602],[.198,.514],[.211,.444],[.208,.424],[.196,.419],[.188,.439],[.176,.511],[.146,.602],[.141,.665]].map(p=>new THREE.Vector2(...p));
+  // Lathe profiles traverse the outer wall upwards so its normals face out.
+  // Closing the hidden upper roll also makes the coat a complete fabric shell.
+  const coatProfile=[[.149,.665],[.176,.602],[.198,.514],[.211,.444],[.208,.424],[.196,.419],[.188,.439],[.176,.511],[.146,.602],[.141,.665],[.149,.665]].reverse().map(p=>new THREE.Vector2(...p));
   const coatGeo=new THREE.LatheGeometry(coatProfile,64),coatPos=coatGeo.attributes.position;
   for(let i=0;i<coatPos.count;i++){
     const x=coatPos.getX(i),y=coatPos.getY(i),z=coatPos.getZ(i);
     const notch=Math.exp(-((x/.037)**2))*THREE.MathUtils.smoothstep(z,.06,.18)*(1-THREE.MathUtils.smoothstep(y,.44,.57))*.033;
     coatPos.setXYZ(i,x,y+notch,z*.70);
   }
-  coatGeo.computeVertexNormals();add(g,coatGeo,green);
+  coatGeo.computeVertexNormals();const coatMesh=add(g,coatGeo,green);
   const bootGeo=sculpt('prince-boot-r2',[[0,.078,.060,.079,.078,.107],[0,.142,.020,.060,.064,.064]],[],[[-.09,-.008,-.08],[.09,.22,.18]],undefined,42);
   const cuffProfile=[[.051,-.022],[.060,-.018],[.062,-.008],[.062,.010],[.059,.021],[.052,.022],[.050,.012],[.050,-.011],[.051,-.022]].map(p=>new THREE.Vector2(...p));
   for(const side of[-1,1]){
@@ -281,10 +287,18 @@ export function createPrince(){
   paddedLock(g,hairLight,[[.155,1.287,-.125],[.198,1.295,-.124],[.226,1.281,-.084],[.239,1.260,-.044]],.019,.010);
   // A soft green jacket, stitched buttons and the unmistakable golden scarf.
   const jacketFace=(x,y,lift=.0025)=>[x,y,.135*Math.sqrt(Math.max(0,1-(x/.195)**2-((y-.667)/.255)**2))+lift];
-  stitch(g,greenThread,[jacketFace(0,.861),jacketFace(0,.76),jacketFace(0,.65),jacketFace(0,.526)],.0018);
+  // Follow the actual sculpt and flared coat at their join: a single analytic
+  // torso ellipse buried the lower embroidery underneath the outer hem.
+  const garmentRay=new THREE.Raycaster(),forward=new THREE.Vector3(0,0,-1);
+  const stitchedFace=(x,y,lift=.0025)=>{
+    garmentRay.set(new THREE.Vector3(x,y,1),forward);
+    const hit=garmentRay.intersectObjects([bodyMesh,coatMesh],false)[0];
+    return hit?[x,y,hit.point.z+lift]:jacketFace(x,y,lift);
+  };
+  stitch(g,greenThread,Array.from({length:24},(_,i)=>stitchedFace(0,.861-i/23*.335)),.0018);
   for(const side of[-1,1]){
     clothPanel(g,lightGreen,[[side*.044,.914],[side*.103,.876],[side*.060,.824],[side*.018,.860]],jacketFace);
-    stitch(g,greenThread,[jacketFace(side*.066,.720),jacketFace(side*.097,.712),jacketFace(side*.125,.720)],.0015);
+    stitch(g,greenThread,[stitchedFace(side*.066,.720),stitchedFace(side*.097,.712),stitchedFace(side*.125,.720)],.0015);
   }
   for(const y of[.819,.741,.663]){
     const p=jacketFace(.010,y,.004);ball(g,gold,p,[.013,.013,.004]);
@@ -307,7 +321,12 @@ function softEar(g,mat,inner,side){
     const a=i/n*Math.PI*2,[y,rx,rz]=rings[r];p.push(Math.sin(a)*rx,y,Math.cos(a)*rz-y*.12);uv.push(i/n,r/(rings.length-1));if(r<rings.length-1&&i<n){const k=r*(n+1)+i;idx.push(k,k+1,k+n+1,k+1,k+n+2,k+n+1);}
   }
   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();add(ear,geo,mat);
-  feltLeaf(ear,inner,[[0,.013,.033],[0,.048,.033],[0,.090,.023],[0,.130,.013]],.031,.0025);
+  const earFront=(x,y)=>{
+    const i=Math.min(rings.length-2,Math.max(0,rings.findIndex((r,j)=>j<rings.length-1&&y<=rings[j+1][0]))),a=rings[i],b=rings[i+1],t=THREE.MathUtils.clamp((y-a[0])/(b[0]-a[0]),0,1);
+    const rx=THREE.MathUtils.lerp(a[1],b[1],t),rz=THREE.MathUtils.lerp(a[2],b[2],t);
+    return Math.sqrt(Math.max(0,1-(x/rx)**2))*rz-y*.12;
+  };
+  feltLeaf(ear,inner,[[0,.013,0],[0,.048,0],[0,.090,0],[0,.130,0]],.031,.0025,earFront);
 }
 function plushTailGeometry(){
   const points=[new THREE.Vector3(-.02,.273,-.223),new THREE.Vector3(-.14,.278,-.414),new THREE.Vector3(-.36,.224,-.49),new THREE.Vector3(-.49,.188,-.28)],curve=new THREE.CatmullRomCurve3(points),segments=48,sides=28,frames=curve.computeFrenetFrames(segments,false),p=[],uv=[],idx=[],colors=[],rust=new THREE.Color(0xc08045),ivory=new THREE.Color(0xf0dfbf);
@@ -320,11 +339,17 @@ function plushTailGeometry(){
   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();
   geo.userData.seamPoints=[.49,.57,.65,.73,.81].map(t=>{
     const point=curve.getPoint(t),tangent=curve.getTangent(t),up=Y.clone().addScaledVector(tangent,-Y.dot(tangent)).normalize();
-    return point.addScaledVector(up,(.017+.146*Math.pow(Math.sin(Math.PI*t),.62))*.94+.001).toArray();
+    const frame=t*segments,i=Math.min(segments-1,Math.floor(frame)),normal=frames.normals[i].clone().lerp(frames.normals[i+1],frame-i);
+    normal.addScaledVector(tangent,-normal.dot(tangent)).normalize();const binormal=new THREE.Vector3().crossVectors(tangent,normal);
+    // Intersect the actual elliptical cross-section; a fixed .94 multiplier
+    // left parts of the stitch buried as the tail's frame turned around.
+    const radius=(.017+.146*Math.pow(Math.sin(Math.PI*t),.62))/Math.hypot(up.dot(normal),up.dot(binormal)/.92);
+    return point.addScaledVector(up,radius+.001).toArray();
   });return geo;
 }
 export function createFox(){
   const g=new THREE.Group();g.name='little-fox';const rust=plush(0xc08045),inner=plush(0xefcfab),dark=thread(0x44352d),cream=plush(0xf0dfbf),seam=thread(0xc59e72);
+  rust.name='fox-ear-shell';inner.name='fox-ear-lining';dark.name='fox-embroidery';
   const base=new THREE.Color(0xc08045),light=new THREE.Color(0xd49b62),ivory=new THREE.Color(0xf0dfbf),c=new THREE.Color();
   const paint=(x,y,z)=>{
     c.copy(base).lerp(light,.12);const cheek=Math.max(Math.exp(-(((x-.083)/.087)**2+((y-.444)/.080)**2)),Math.exp(-(((x+.083)/.087)**2+((y-.444)/.080)**2))),front=THREE.MathUtils.smoothstep(z,.185,.257),bib=(1-THREE.MathUtils.smoothstep(Math.abs(x),.085,.126))*THREE.MathUtils.smoothstep(z,.13,.192)*(1-THREE.MathUtils.smoothstep(y,.355,.41));

@@ -189,7 +189,7 @@ export function buildRosePlanet(scene) {
     const stone = new THREE.Group(); ball(stone, i % 4 ? mat.rock : mat.moss, 0, 0.03, 0, rr(.09,.16), .08, rr(.08,.14)); place(stone, x, z);
   }
   // Three quiet ripples and stepping stones catch the sunset.
-  const rippleMat = lam(0xc8ebde, 0.12, { transparent: true, opacity: 0.48 });
+  const rippleMat = lam(0xc8ebde, 0.12, { transparent: true, opacity: 0.48, depthWrite: false });
   for (let i = 0; i < 3; i++) {
     const geo=new THREE.TorusGeometry(.17+i*.11,.006,6,40);geo.scale(1,.75,1);geo.rotateX(-Math.PI/2);
     const rp=geo.attributes.position;
@@ -198,9 +198,11 @@ export function buildRosePlanet(scene) {
   }
   // A little rock-fed trickle and a few reeds reward walking close to the
   // spring. They remain inside its existing unwalkable water footprint.
-  const springStones=new THREE.Group();place(springStones,1.58,2.10,.04,-.4);
+  const springStones=new THREE.Group(),springAnchor=place(springStones,1.58,2.10,.04,-.4);
   ball(springStones,mat.rock,0,.11,0,.18,.13,.14);ball(springStones,mat.moss,.10,.055,-.07,.11,.07,.10);
-  const trickle=new THREE.CatmullRomCurve3([new THREE.Vector3(-.08,.19,.03),new THREE.Vector3(-.14,.17,.10),new THREE.Vector3(-.19,.035,.17)]);
+  springAnchor.updateMatrix();const trickleEnd=new THREE.Vector3(-.19,.035,.17).applyMatrix4(springAnchor.matrix);
+  trickleEnd.y=topY(trickleEnd.x,trickleEnd.z)+.052;trickleEnd.applyMatrix4(springAnchor.matrix.clone().invert());
+  const trickle=new THREE.CatmullRomCurve3([new THREE.Vector3(-.08,.19,.03),new THREE.Vector3(-.14,.17,.10),trickleEnd]);
   add(springStones,new THREE.TubeGeometry(trickle,14,.012,6),waterMat);
   const reeds=new THREE.Group();place(reeds,1.77,2.86,.045,.2);
   for(let i=0;i<3;i++){
@@ -283,9 +285,13 @@ export function buildRosePlanet(scene) {
   // Each petal grows upwards from a narrow base and curls out at its rim.
   // Three overlapping rings form a rose cup, rather than a flattened hemisphere.
   const makePetal=(width,height,opening)=>{
-    const verts=[],uvs=[],colors=[],indices=[],rows=12,cols=14;
-    for(let y=0;y<=rows;y++){const v=y/rows;for(let x=0;x<=cols;x++){
-      const u=(x/cols-.5)*Math.PI,edge=Math.sin(u);
+    const verts=[],uvs=[],colors=[],indices=[],rows=14,cols=18;
+    for(let y=0;y<=rows;y++){for(let x=0;x<=cols;x++){
+      let across=x/cols*2-1,v=y/rows;
+      // Round the two outer rim corners into a soft petal edge. The lower cup
+      // and opening angle stay the same, with no extra material or draw batch.
+      if(Math.abs(across)>.70&&v>.74){const qx=(Math.abs(across)-.70)/.30,qy=(v-.74)/.26;across=Math.sign(across)*(.70+.30*qx*Math.sqrt(1-qy*qy/2));v=.74+.26*qy*Math.sqrt(1-qx*qx/2);}
+      const u=across*Math.PI/2,edge=Math.sin(u);
       const px=edge*width*Math.pow(v,.62);
       const py=height*v-.055*edge*edge*v-.030*Math.pow(v,7);
       const pz=.018+opening*Math.pow(v,1.55)+.065*(1-Math.cos(u))*v;
@@ -344,9 +350,15 @@ export function buildRosePlanet(scene) {
   }
 
   // A chair for the forty-four sunsets, with a little prince and his fox nearby.
-  const chair = new THREE.Group(); placeGrounded(chair,-3.55,.35,-.9);
+  const chair = new THREE.Group(),chairAnchor=placeGrounded(chair,-3.55,.35,-.9);chairAnchor.updateMatrix();
   for (let i=0;i<4;i++) box(chair,mat.wood,.48,.035,.085,0,.42,-.16+i*.105);
-  for(const x of [-.2,.2])for(const z of [-.18,.18])rod(chair,mat.darkWood,[x,.03,z],[x,.43,z],.027);
+  for(const x of [-.2,.2])for(const z of [-.18,.18]){
+    // The lawn is curved even below the tangent-aligned chair. Fit each leg's
+    // end to it, rather than leaving all four feet above an imaginary plane.
+    let low=-.10,high=.05;const point=new THREE.Vector3();
+    for(let i=0;i<16;i++){const y=(low+high)/2;point.set(x,y,z).applyMatrix4(chairAnchor.matrix);point.y>topY(point.x,point.z)?high=y:low=y;}
+    rod(chair,mat.darkWood,[x,(low+high)/2-.001,z],[x,.43,z],.027);
+  }
   for(const x of [-.2,.2])rod(chair,mat.darkWood,[x,.4,-.18],[x,.94,-.29],.025);
   for(let i=0;i<3;i++){const b=box(chair,mat.wood,.45,.09,.03,0,.62+i*.12,-.22-i*.025);b.rotation.x=-.18;}
   // Human-scale story characters, independently authored for close-up inspection.
@@ -397,7 +409,7 @@ export function buildRosePlanet(scene) {
   const roseHead=new THREE.Group();roseHead.position.set(.336,.303,0);roseHead.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(.64,.77,0).normalize());can.add(roseHead);
   add(roseHead,new THREE.CylinderGeometry(.051,.019,.042,32),canMat,0,0,0);
   const sprinkler=add(roseHead,new THREE.CircleGeometry(.047,32),canBrass,0,.022,0);sprinkler.rotation.x=-Math.PI/2;
-  for(let i=0;i<13;i++){const a=i*Math.PI/6,r=i===12?0:(i<6?.017:.033),hole=add(roseHead,new THREE.CircleGeometry(.0027,8),canInterior,Math.cos(a)*r,.023,Math.sin(a)*r);hole.rotation.x=-Math.PI/2;}
+  for(let i=0;i<13;i++){const a=(i%6)*Math.PI/3+(i>=6?Math.PI/6:0),r=i===12?0:(i<6?.017:.033),hole=add(roseHead,new THREE.CircleGeometry(.0027,8),canInterior,Math.cos(a)*r,.023,Math.sin(a)*r);hole.rotation.x=-Math.PI/2;}
   const handlePath=new THREE.CatmullRomCurve3([new THREE.Vector3(-.102,.212,0),new THREE.Vector3(-.197,.240,0),new THREE.Vector3(-.240,.173,0),new THREE.Vector3(-.218,.089,0),new THREE.Vector3(-.119,.068,0)]);
   add(can,new THREE.TubeGeometry(handlePath,32,.011,10),canMat);
   const gripPath=new THREE.CatmullRomCurve3([new THREE.Vector3(-.229,.206,0),new THREE.Vector3(-.240,.173,0),new THREE.Vector3(-.237,.138,0)]);
@@ -420,7 +432,16 @@ export function buildRosePlanet(scene) {
   can.traverse(o=>{if(!o.isMesh)return;let g=o.geometry.clone();g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(canInverse,o.matrixWorld));if(g.index)g=g.toNonIndexed();const list=canBatches.get(o.material)||[];list.push(g);canBatches.set(o.material,list);});
   can.clear();for(const [material,geometries]of canBatches){add(can,mergeGeometries(geometries,false),material);geometries.forEach(g=>g.dispose());}
   // Two terracotta pots and a spade lean beside the entrance.
-  for(const x of [-.88,-.61]){add(shed,new THREE.CylinderGeometry(.10,.075,.15,12),mat.terra,x,.13,.43);for(let i=0;i<4;i++)ball(shed,mat.leaf,x+Math.cos(i*1.7)*.045,.24+rr(0,.09),.43+Math.sin(i*1.7)*.045,.06,.04,.04);}
+  const potProfile=[[.069,.055],[.078,.055],[.100,.188],[.105,.198],[.103,.208],[.094,.210],[.090,.198],[.085,.178]].map(p=>new THREE.Vector2(...p));
+  for(const x of [-.88,-.61]){
+    add(shed,new THREE.LatheGeometry(potProfile,20),mat.terra,x,0,.43);
+    const soil=add(shed,new THREE.CircleGeometry(.089,20),mat.darkWood,x,.184,.43);soil.rotation.x=-Math.PI/2;
+    for(let i=0;i<4;i++){
+      const leafX=x+Math.cos(i*1.7)*.045,leafY=.24+rr(0,.09),leafZ=.43+Math.sin(i*1.7)*.045;
+      rod(shed,mat.stem,[x,.182,.43],[leafX,leafY-.012,leafZ],.005,.003);
+      ball(shed,mat.leaf,leafX,leafY,leafZ,.06,.04,.04);
+    }
+  }
   rod(shed,mat.edge,[-.77,.13,-.2],[-.90,.75,-.2],.017);ball(shed,canMat,-.77,.12,-.2,.07,.10,.023);
 
   // A folded picnic blanket beside a cushion, kept clear of the paths and water.

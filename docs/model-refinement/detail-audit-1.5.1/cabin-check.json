@@ -1,0 +1,42 @@
+{
+  "collisionDefinitionsPreserved": 16,
+  "interactiveTargetsPreserved": 29,
+  "interactiveTargetsTotal": 41,
+  "giftOpenReset": "12/12 passed",
+  "additionalOriginalGifts": 6,
+  "originalOwlSplats": 50480,
+  "independentGiftTagFade": "passed",
+  "layout": {
+    "minimumAddedBoxFurnitureGap": 0.2812749010494131,
+    "minimumToyClosedBoxGap": 0.48531487381150795,
+    "minimumAddedToyFurnitureGap": 0.2965070872146076,
+    "walkableApproaches": 12
+  },
+  "drawers": "3/3 open and close",
+  "duvetFold": "finite animated surface",
+  "detachableBells": 10,
+  "ownedVisibleMeshes": 462,
+  "ownedTriangles": 424308,
+  "zeroNormals": 19,
+  "maxNormalError": 0.9835531746451892,
+  "maxChangedNormalError": 4.206472059564703e-8,
+  "contact": {
+    "minimumTagFacingDot": 0.9999999999999998,
+    "maximumCordHoleGap": 0.00011097818989187345,
+    "lidMeshesPerGift": 5,
+    "bedFloor": 4.470348362317633e-10,
+    "cupFoot": 0.7924999999621882,
+    "connectedTreeOrnaments": 86,
+    "ribbonTails": 24,
+    "maximumTailSideGap": 0.0010000058412551749
+  },
+  "surfaceChecks": {
+    "spoonTableGap": -9.499490083442197e-11,
+    "clockTableGap": 2.9802316170446375e-10,
+    "cardHolderTableGap": -5.960464455334602e-9,
+    "spoonBowlDepth": 0.003400000188127028,
+    "maximumTreeRibbonRadiusError": 6.376135652796933e-8,
+    "maximumStockingAxisMotion": 0,
+    "candyBoundaryEdges": 0
+  }
+}

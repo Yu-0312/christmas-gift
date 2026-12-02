@@ -218,11 +218,14 @@ export function buildBed(room, fx) {
   const cuffMat = new THREE.MeshStandardMaterial({ map: knitTexture('#efe4d0'), roughness: 1 });
   const stockings = [];
   [-0.5, 0, 0.5].forEach((sx, i) => {
-    const sg = new THREE.Group(); sg.position.set(sx, 0.97, railZ + 0.03); g.add(sg);
+    // The swing pivot lies on the rail axis; the soft sock keeps its original
+    // rest position while its loop stays threaded over the bar as it sways.
+    const sg = new THREE.Group(); sg.name = 'bed-stocking-hanger'; sg.position.set(sx,.98,railZ); g.add(sg);
     const body = new THREE.Group(); sg.add(body);
-    const st2 = mesh(stockGeo, stockMats[i], 0, -0.02, -0.025, body); st2.rotation.y = 0; st2.scale.x = i === 1 ? -1 : 1;
-    mesh(rbox(0.19, 0.075, 0.1, 0.03, 3), cuffMat, 0, -0.03, 0, body);
-    mesh(new THREE.TorusGeometry(0.02, 0.005, 6, 12), M.copper, 0, 0.01, 0, body);
+    const st2 = mesh(stockGeo, stockMats[i], 0, -.03, .005, body); st2.rotation.y = 0; st2.scale.x = i === 1 ? -1 : 1;
+    mesh(rbox(0.19, 0.075, 0.1, 0.03, 3), cuffMat, 0, -.04, .03, body);
+    const loop = mesh(new THREE.TorusGeometry(.022,.004,8,20),M.copper,0,0,0,body);
+    loop.name = 'bed-stocking-loop'; loop.rotation.y = Math.PI/2;
     const s = { g: sg, body, ang: 0, vel: 0 };
     stockings.push(s);
     makeInteractive(body, '点击 · 抖出糖果', () => {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SplatMesh, dyno } from '@sparkjsdev/spark';
-import { rnd, rr, srand, rbox, mesh, plaidTexture, makeInteractive, interactives, state, easeOutElastic, easeOutBack, canvasTex, roundedRectShape } from './util.js';
+import { rnd, rr, srand, rbox, mesh, plaidTexture, makeInteractive, interactives, state, easeOutElastic, easeOutBack, canvasTex, roundedRectShape, roundedRectPath } from './util.js';
 import { sfxBurst, sfxSoft } from './audio.js';
 import { createPlush } from './plush.js';
 import { createLegacyPlush } from './legacy-plush.js';
@@ -34,7 +34,9 @@ function foldedBowRibbon(points, width) {
   const positions = [], uvs = [], indices = [], segments = 36;
   for (let i = 0; i <= segments; i++) {
     const t = i / segments, p = curve.getPoint(t);
-    const across = new THREE.Vector3(.16 * Math.sin(t * Math.PI * 2), .12 * Math.sin(t * Math.PI), 1).normalize();
+    const across = new THREE.Vector3(.16 * Math.sin(t * Math.PI * 2), .12 * Math.sin(t * Math.PI), 1);
+    const tangent = curve.getTangent(t);
+    across.addScaledVector(tangent,-across.dot(tangent)).normalize();
     const half = width * (.28 + .22 * Math.sin(t * Math.PI));
     for (const side of [-1, 1]) positions.push(...p.clone().addScaledVector(across, side * half).toArray());
     uvs.push(0, t, 1, t);
@@ -79,6 +81,26 @@ function laidRibbonTail(depth, side, top) {
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(indices); geometry.computeVertexNormals();
   return { geometry, edges };
+}
+
+// A fabric strip follows the lid's rounded profile on its top, sides and
+// underside. This replaces the solid square-edged bars used as wrapping.
+function wrappedLidRibbon(span,height,acrossWidth,alongZ=false) {
+  // Spend segments on the four bends rather than on the straight edges.
+  const path = roundedRectPath(span,height,.010).getPoints(6); path.pop();
+  const positions=[],uvs=[],indices=[];
+  for(let i=0;i<path.length;i++)for(const sign of [-1,1]){
+    const p=path[i];
+    positions.push(alongZ ? sign*acrossWidth/2 : p.x,p.y,alongZ ? p.x : sign*acrossWidth/2);
+    uvs.push((sign+1)/2,i/path.length*2);
+  }
+  for(let i=0;i<path.length;i++){
+    const a=i*2,b=((i+1)%path.length)*2; indices.push(a,a+1,b,a+1,b+1,b);
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+  geometry.setIndex(indices);geometry.computeVertexNormals();return geometry;
 }
 
 function recipientTagTexture() {
@@ -132,8 +154,8 @@ export function buildGifts(scene, fx, manifest = {}) {
     const lid = new THREE.Group(); lid.position.y = hb; inner.add(lid);
     const lidHeight = Math.min(.052, h * .16), lidTop = lidHeight - .003;
     mesh(rbox(w + .022, lidHeight, dd + .022, .008), boxMat, 0, lidHeight / 2 - .003, 0, lid);
-    mesh(new THREE.BoxGeometry(w + .026, lidHeight + .004, .039), ribMat, 0, lidHeight / 2 - .003, 0, lid);
-    mesh(new THREE.BoxGeometry(.039, lidHeight + .004, dd + .026), ribMat, 0, lidHeight / 2 - .003, 0, lid);
+    mesh(wrappedLidRibbon(w+.026,lidHeight+.004,.039),ribMat,0,lidHeight/2-.003,0,lid);
+    mesh(wrappedLidRibbon(dd+.026,lidHeight+.004,.039,true),ribMat,0,lidHeight/2-.003,0,lid);
     const span = Math.min(w, dd) * .29;
     const hems = new Batcher();
     for (const s of [-1, 1]) {

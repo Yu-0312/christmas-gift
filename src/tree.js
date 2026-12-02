@@ -13,9 +13,11 @@ function spiralRibbon(radiusAt, height, width, edgeOffset) {
   for (let i = 0; i <= segments; i++) {
     const t = i / segments, h = 0.2 + t * height * 0.81;
     const a = t * Math.PI * 6.6 + 0.7;
-    const r = radiusAt(h) * 1.045 + (edgeOffset ? 0.002 : 0);
     for (const side of [-1, 1]) {
       const y = h + edgeOffset + side * width / 2;
+      // Both edges follow their own canopy height; sharing the centre radius
+      // left the upper edge floating and the lower edge buried in foliage.
+      const r = radiusAt(y) * 1.045 + (edgeOffset ? .001 : 0);
       positions.push(Math.cos(a) * r, y, Math.sin(a) * r);
       uvs.push((side + 1) / 2, t * 20);
     }
@@ -177,7 +179,7 @@ export function buildTree(room, fx) {
   // A continuous velvet ribbon follows the boughs, with a narrow champagne edge.
   const velvet = new THREE.MeshStandardMaterial({ color: 0x7d2030, roughness: 0.88, side: THREE.DoubleSide });
   const ribbonGold = new THREE.MeshStandardMaterial({ color: 0xc4a064, metalness: 0.55, roughness: 0.42, side: THREE.DoubleSide });
-  mesh(spiralRibbon(radiusAt, H, 0.062, 0), velvet, 0, 0, 0, body);
+  mesh(spiralRibbon(radiusAt, H, 0.062, 0), velvet, 0, 0, 0, body).name = 'cabin-tree-velvet-ribbon';
   for (const edge of [-1, 1]) mesh(spiralRibbon(radiusAt, H, 0.005, edge * 0.028), ribbonGold, 0, 0, 0, body);
   // a few cross-star flares on nearest bulbs (toward the room)
   const flareTex = starFlareTexture();

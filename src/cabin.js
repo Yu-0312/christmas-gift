@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Batcher } from './batch.js';
 import {
   C, rnd, rr, srand, pick, canvasTex, panelTexture, floorGridTexture, screenTexture, drawScreen,
@@ -603,8 +604,8 @@ function buildDesk(room, B, fx) {
   handleGeometry.computeVertexNormals();
   mesh(handleGeometry, mugMat, 0, 0, 0, mug);
   const cocoaMat=new THREE.MeshStandardMaterial({color:0x4a2414,roughness:.23});
-  mesh(new THREE.CircleGeometry(.044,40),cocoaMat,0,.098,0,mug).rotation.x=-Math.PI/2;
-  const meniscus=mesh(new THREE.TorusGeometry(.0426,.0013,6,40),cocoaMat,0,.0987,0,mug);meniscus.rotation.x=Math.PI/2;
+  mesh(new THREE.CircleGeometry(.0444,40),cocoaMat,0,.098,0,mug).rotation.x=-Math.PI/2;
+  const meniscus=mesh(new THREE.TorusGeometry(.04335,.00125,6,40),cocoaMat,0,.0985,0,mug);meniscus.rotation.x=Math.PI/2;
   for(const [x,z,a] of [[-.018,-.011,.22],[.012,-.016,-.32],[.005,.018,.48]]){
     const marshmallow=mesh(rbox(.018,.016,.018,.006,3),M.cream,x,.103,z,mug);marshmallow.rotation.y=a;
   }
@@ -650,10 +651,15 @@ function buildDesk(room, B, fx) {
   const biscuit = new THREE.ExtrudeGeometry(starShape(0.048, 0.026), { depth: 0.012, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.002, bevelSegments: 2 });
   const biscuitMesh = mesh(biscuit, new THREE.MeshStandardMaterial({ color: 0xc7965b, roughness: 0.9 }), 3.382, top + 0.071, -0.925, room);
   biscuitMesh.rotation.x = -Math.PI / 2;
-  const icing = mesh(new THREE.ShapeGeometry(starShape(0.04, 0.021)), M.cream, 3.382, top + 0.086, -0.925, room); icing.rotation.x = -Math.PI / 2;
-  // A tiny brass spoon resting beside the coaster.
-  B.add(rbox(0.014, 0.006, 0.12, 0.004), M.copper, [3.19, top + 0.032, -0.55], [0, -0.25, 0]);
-  B.add(new THREE.SphereGeometry(0.022, 12, 8), M.copper, [3.205, top + 0.034, -0.611], [0, -0.25, 0], [0.7, 0.15, 1]);
+  const icing = mesh(new THREE.ShapeGeometry(starShape(0.04, 0.021)), M.cream, 3.382, top + 0.0852, -0.925, room); icing.rotation.x = -Math.PI / 2;
+  // A shallow, hollow spoon bowl and joined handle both touch the tabletop.
+  const spoon = new THREE.Group(); spoon.name = 'cabin-spoon';
+  spoon.position.set(3.205,top+.025,-.611); spoon.rotation.y = -.25; room.add(spoon);
+  const spoonProfile = [[0,.0012],[.006,.0014],[.013,.0024],[.020,.0042],[.022,.0048],[.0225,.0042],[.020,.0034],[.013,.0013],[.006,.0002],[0,0]].map(p=>new THREE.Vector2(...p));
+  const spoonBatch = new Batcher();
+  spoonBatch.add(new THREE.LatheGeometry(spoonProfile,28),M.copper,[0,0,0],[0,0,0],[.7,1,1]);
+  spoonBatch.add(rbox(.012,.004,.110,.002,3),M.copper,[0,.002,.071]);
+  spoonBatch.build(spoon,'cabin-spoon-metal');
 
   // The card is part of the cabin itself, so the gift feels made for 依依.
   const drawCard = (g, w, h) => {
@@ -670,10 +676,10 @@ function buildDesk(room, B, fx) {
   };
   const cardTex = canvasTex(640, 480, drawCard);
   registerTextTexture(cardTex, () => drawCard(cardTex.userData.ctx, 640, 480));
-  const card = new THREE.Group(); card.position.set(3.61, top + 0.175, 0.22); card.rotation.set(0, -Math.PI / 2 + 0.18, 0); room.add(card);
+  const card = new THREE.Group(); card.name = 'cabin-christmas-card'; card.position.set(3.61, top + 0.175, 0.22); card.rotation.set(0, -Math.PI / 2 + 0.18, 0); room.add(card);
   mesh(rbox(0.4, 0.3, 0.012, 0.009), M.cream, 0, 0, 0, card);
   mesh(new THREE.PlaneGeometry(0.394, 0.294), new THREE.MeshStandardMaterial({ map: cardTex, roughness: 0.85 }), 0, 0, 0.007, card, { cast: false });
-  mesh(rbox(0.26, 0.03, 0.07, 0.009), M.copperDark, 0, -0.145, 0, card);
+  mesh(rbox(0.26, 0.03, 0.07, 0.009), M.copperDark, 0, -0.135, 0, card);
   makeInteractive(card, '輕觸 · 給依依的聖誕卡', () => { sfxSoft(); fx.toast('依依，願每一顆星都為妳閃亮。聖誕快樂 ♡'); });
   // clock
   const clockTex = canvasTex(256, 96, (g, w, h) => {
@@ -681,9 +687,12 @@ function buildDesk(room, B, fx) {
     g.font = 'bold 72px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.shadowColor = '#ff9a3c'; g.shadowBlur = 12; g.fillStyle = '#ffb25e'; g.fillText('13:14', w / 2, h / 2 + 4);
   });
-  const clock = new THREE.Group(); clock.position.set(3.65, top + 0.08, -1.12); clock.rotation.y = -Math.PI / 2 + 0.35; room.add(clock);
+  const clock = new THREE.Group(); clock.name = 'cabin-desk-clock'; clock.position.set(3.65, top + 0.08, -1.12); clock.rotation.y = -Math.PI / 2 + 0.35; room.add(clock);
   mesh(rbox(0.22, 0.1, 0.07, 0.02), M.walnut, 0, 0, 0, clock);
   mesh(new THREE.PlaneGeometry(0.18, 0.065), new THREE.MeshBasicMaterial({ map: clockTex, toneMapped: false }), 0, 0, 0.036, clock);
+  const clockFeet = new Batcher();
+  for(const x of [-.072,.072])clockFeet.add(rbox(.030,.006,.028,.002,2),M.rubber,[x,-.052,0]);
+  clockFeet.build(clock,'cabin-clock-feet');
   // desk lamp glow point (cocoa light island) handled in lights
 }
 
@@ -697,7 +706,20 @@ export function candyCane(len = 0.2) {
   const pts = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, len * 0.75, 0)];
   for (let i = 1; i <= 8; i++) { const a = (i / 8) * Math.PI; pts.push(new THREE.Vector3(-len * 0.15 + Math.cos(a) * len * 0.15, len * 0.75 + Math.sin(a) * len * 0.15, 0)); }
   const curve = new THREE.CatmullRomCurve3(pts);
-  return new THREE.Mesh(new THREE.TubeGeometry(curve, 32, len * 0.045, 10), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3 }));
+  const radius=len*.045, pieces=[new THREE.TubeGeometry(curve,32,radius,10)];
+  // Candy has rounded solid ends, not the open ends of a pipe. Hemispheres
+  // share the tube's exact endpoint/radius and remain part of one Mesh.
+  for(const end of [0,1]){
+    const cap=new THREE.SphereGeometry(radius,10,6,0,Math.PI*2,0,Math.PI/2);
+    const frameIndex=end*32, tangent=pieces[0].tangents[frameIndex].clone().multiplyScalar(end===0?-1:1);
+    const frame=new THREE.Matrix4().makeBasis(pieces[0].normals[frameIndex],tangent,pieces[0].binormals[frameIndex]);
+    cap.applyMatrix4(frame);
+    if(frame.determinant()<0)for(let j=0;j<cap.index.count;j+=3){const v=cap.index.getX(j+1);cap.index.setX(j+1,cap.index.getX(j+2));cap.index.setX(j+2,v);}
+    cap.translate(...curve.getPoint(end).toArray());pieces.push(cap);
+  }
+  const geometry=mergeGeometries(pieces,false);pieces.forEach(p=>p.dispose());
+  const candy=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({map:tex,roughness:.3}));
+  candy.name='cabin-solid-candy-cane';return candy;
 }
 
 // ---------------- back wall door ----------------

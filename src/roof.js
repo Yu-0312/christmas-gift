@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Batcher } from './batch.js';
-import { DOME, HULL } from './ship.js';
+import { DOME, HULL, antennaDishGeometry } from './ship.js';
 import { buildBoy } from './boy.js';
 import { M, candyCane } from './cabin.js';
 import { buildWinterPlanting, buildWinterFir } from './roof-botany.js';
@@ -277,8 +277,14 @@ export function buildRoof(scene, fx) {
     addBoxCollider(px - w / 2 - 0.05, pz - d / 2 - 0.05, px + w / 2 + 0.05, pz + d / 2 + 0.05, 'deck-prop');
   }
   // dish antenna
-  D.add(new THREE.CylinderGeometry(0.08, 0.12, 1.2, 12), M.steel, [18.3, top + 0.6, cz + 2.4]);
-  D.add(new THREE.SphereGeometry(0.75, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2.6), M.copper, [18.3, top + 1.35, cz + 2.4], [-2.2, 0.3, 0]);
+  const dishAnchor = new THREE.Vector3(18.3, top + 1.35, cz + 2.4);
+  const dishRotation = new THREE.Euler(-2.2, .3, 0);
+  const dishJoint = new THREE.Vector3(0, .82, 0).applyEuler(dishRotation).add(dishAnchor);
+  const dishStandHeight = dishJoint.y - top;
+  D.add(new THREE.CylinderGeometry(.08, .12, dishStandHeight, 16), M.steel, [dishJoint.x, top + dishStandHeight / 2, dishJoint.z]);
+  D.add(new THREE.CylinderGeometry(.17, .17, .045, 24), M.copperDark, [dishJoint.x, top + .0225, dishJoint.z]);
+  D.add(new THREE.SphereGeometry(.075, 16, 10), M.copperDark, dishJoint.toArray());
+  D.add(antennaDishGeometry(.75, Math.PI / 2.6), M.copper, dishAnchor.toArray(), [-2.2, .3, 0]);
   addCircleCollider(18.3, cz + 2.4, 0.5, 'dish');
   collisionLevel.current = 0;
 
@@ -296,10 +302,19 @@ export function buildRoof(scene, fx) {
   const earthDir = new THREE.Vector3(0, 50, -480).sub(new THREE.Vector3(tx, top + 1.1, tz)).normalize();
   const tube = new THREE.Group(); tube.position.y = 1.1; tele.add(tube);
   tube.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), earthDir);
-  const tubeMesh = mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.95, 24), M.copper, 0, 0, -0.12, tube); tubeMesh.rotation.x = Math.PI / 2;
+  const tubeMesh = mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.95, 32, 1, true), M.copper, 0, 0, -0.12, tube); tubeMesh.rotation.x = Math.PI / 2;
   mesh(new THREE.TorusGeometry(0.073, 0.013, 8, 24), M.copperDark, 0, 0, -0.6, tube);
   mesh(new THREE.TorusGeometry(0.06, 0.01, 8, 24), M.copperDark, 0, 0, 0.1, tube);
+  // A recessed optical element replaces the closed brass cylinder end.
+  // Both front and rear rims have actual thickness, visible when walking past.
+  const lensWell = mesh(new THREE.CylinderGeometry(.063, .063, .045, 32, 1, true), M.black, 0, 0, -.567, tube);
+  lensWell.rotation.x = Math.PI / 2;
+  const lensMaterial = new THREE.MeshPhysicalMaterial({ color: 0x507b85, roughness: .14, metalness: .25, clearcoat: 1, clearcoatRoughness: .08 });
+  const lens = mesh(new THREE.SphereGeometry(1, 32, 16), lensMaterial, 0, 0, -.579, tube, { cast: false });
+  lens.name = 'telescope-recessed-objective'; lens.scale.set(.060, .060, .007);
+  mesh(new THREE.TorusGeometry(.052, .005, 6, 32), M.copperDark, 0, 0, .35, tube);
   mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.14, 12), M.black, 0, 0, 0.41, tube).rotation.x = Math.PI / 2;
+  mesh(new THREE.TorusGeometry(.018, .003, 6, 24), M.copperDark, 0, 0, .482, tube);
   const teleHit = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.4, 0.5), new THREE.MeshBasicMaterial({ visible: false })); teleHit.position.y = 0.7; tele.add(teleHit);
   makeInteractive(teleHit, '点击 · 用望远镜看看地球', () => {
     sfxSoft(); fx.toast('🔭 望远镜对准了地球 · 今晚是平安夜');

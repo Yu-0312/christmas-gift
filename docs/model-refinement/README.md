@@ -19,3 +19,5 @@
 檢查包含：正面、側面、背面與近景畫面；幾何有限值與動畫更新；十二盒開啟、重置、吊卡消散隔離與走道可達；星球導航、目標遮擋與任務順序。正式成品的實測範圍見 [發佈驗證紀錄](../../VALIDATION.md)。
 
 參考：使用者提供的雪鴞照片及原始 ZIP；[Aurora 雪鴞實物](https://auroragift.com/products/31134)、[Wild Republic 雪鴞實物](https://wildrepublic.com/products/snowy-owl-stuffed-animal-7)。圖片僅供造型觀察，沒有下載後充作模型或貼圖。
+
+後續版本：[v1.5.1 逐類細節檢查與接合修正](detail-audit-1.5.1.md)。下列五輪來源 SHA 保留為 v1.5.0 的歷史紀錄。

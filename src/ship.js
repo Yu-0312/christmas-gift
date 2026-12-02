@@ -8,6 +8,22 @@ export const SHIP = { center: new THREE.Vector3(-2, 1.5, 4.5) };
 export const DOME = { x: 5.7, z: 4.5, len: 18, r: 3.3, floorY: 7.66, doorHalf: 0.75, doorH: 2.35 };
 export const HULL = { x0: -22, x1: 20, z0: -4.55, z1: 13.5, top: 7.6 };
 
+// A closed thin shell has an inner bowl, outer back and solid lip. The old
+// single sphere cap disappeared when seen from the open side of the antenna.
+export function antennaDishGeometry(radius, angle, thickness = .018) {
+  const profile = [];
+  for (let i = 0; i <= 28; i++) {
+    const a = i / 28 * angle;
+    profile.push(new THREE.Vector2(Math.sin(a) * radius, Math.cos(a) * radius));
+  }
+  for (let i = 28; i >= 0; i--) {
+    const a = i / 28 * angle;
+    profile.push(new THREE.Vector2(Math.sin(a) * (radius - thickness), Math.cos(a) * (radius - thickness)));
+  }
+  profile.push(profile[0].clone());
+  return new THREE.LatheGeometry(profile.reverse(), 48);
+}
+
 function hullTexture(base, seed = 1) {
   return canvasTex(1024, 512, (g, w, h) => {
     g.fillStyle = base; g.fillRect(0, 0, w, h);
@@ -122,7 +138,14 @@ export function buildShip(scene) {
   B.add(new THREE.CylinderGeometry(0.15, 0.2, 4, 12), steel, [-10, Y1 + 5, 3]);
   B.add(new THREE.CylinderGeometry(.22, .28, .15, 16), copperDark, [-10, Y1 + 6.92, 3]);
   B.add(new THREE.SphereGeometry(.13, 16, 10), amberWin, [-10, Y1 + 7.04, 3], [0, 0, 0], [1, .72, 1], { cast: false });
-  B.add(new THREE.SphereGeometry(0.9, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), copper, [-9, Y1 + 3.6, 7.5], [Math.PI * 0.75, 0, 0.3]);
+  const dishAnchor = new THREE.Vector3(-9, Y1 + 5.4, 7.5);
+  const dishRotation = new THREE.Euler(Math.PI * .75, 0, .3);
+  const dishJoint = new THREE.Vector3(0, .98, 0).applyEuler(dishRotation).add(dishAnchor);
+  const dishBaseY = Y1 + 3.35, dishStandHeight = dishJoint.y - dishBaseY;
+  B.add(new THREE.CylinderGeometry(.08, .11, dishStandHeight, 16), steel, [dishJoint.x, dishBaseY + dishStandHeight / 2, dishJoint.z]);
+  B.add(new THREE.CylinderGeometry(.20, .22, .06, 24), copperDark, [dishJoint.x, dishBaseY + .03, dishJoint.z]);
+  B.add(new THREE.SphereGeometry(.09, 16, 10), copperDark, dishJoint.toArray());
+  B.add(antennaDishGeometry(.9, Math.PI / 2), copper, dishAnchor.toArray(), [Math.PI * .75, 0, .3]);
 
   // ARTEMIS nameplate — clean, uncropped, on port side
   const nameTex = canvasTex(2048, 360, (g, w, h) => {

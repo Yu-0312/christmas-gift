@@ -8,11 +8,12 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // A leaf grows from the origin along +Y. Its cupped blade has a real midrib
 // and gently drooping tip; it is not a detached ellipsoid.
 function leafGeometry(kind) {
-  const rows = kind === 'rosemary' ? 4 : kind === 'petal' ? 8 : 9, cols = kind === 'rosemary' ? 2 : 6;
+  const rows = kind === 'rosemary' ? 4 : kind === 'petal' ? 16 : 14, cols = kind === 'rosemary' ? 2 : 8;
   const positions = [], uv = [], indices = [];
   for (let j = 0; j <= rows; j++) {
     const t = j / rows;
-    let width = Math.pow(Math.sin(Math.PI * t), kind === 'eucalyptus' ? .6 : .85);
+    let width = Math.pow(Math.sin(Math.PI * t), kind === 'petal' ? .52 : kind === 'eucalyptus' ? .6 : .85);
+    if (kind === 'petal') width *= .62 + .38 * t;
     if (kind === 'holly') width *= .82 + .18 * Math.cos(t * Math.PI * 8);
     width = Math.max(.006, width);
     for (let i = 0; i <= cols; i++) {
@@ -96,7 +97,14 @@ export function buildWinterPlanting(parent, beds, { soil, metal }) {
       addStem(B, [junction, junction.clone().lerp(base, .5), base], .0025, stem, 2);
       const { along, normal } = blade(kind, base, direction, length, width, color);
       if (ribs) {
-        addStem(B, [base.clone().addScaledVector(normal, .0015), base.clone().addScaledVector(along, length * .43).addScaledVector(normal, length * .08), base.clone().addScaledVector(along, length * .83).addScaledVector(normal, -.003)], .0011, vein, 4);
+        // Follow the actual cupped midline; a straight three-point rib lifted
+        // away from the drooping blade near its tip in oblique close views.
+        const rib = Array.from({ length: 13 }, (_, i) => {
+          const u = i / 12 * .90;
+          return base.clone().addScaledVector(along, length * u)
+            .addScaledVector(normal, length * (Math.sin(u * Math.PI) * .14 - .19 * u * u) + .0007);
+        });
+        addStem(B, rib, .00085, vein, 16);
       }
       attachments.push({ kind, junction: junction.toArray(), base: base.toArray() });
     }
@@ -157,11 +165,21 @@ export function buildWinterPlanting(parent, beds, { soil, metal }) {
         blade('petal', top, radial, .062, .030, p % 2 ? 0xf7f4e9 : 0xe7eee5, normal);
       }
       B.add(new THREE.SphereGeometry(.013, 10, 6), pollen, top.clone().addScaledVector(normal, .01).toArray(), [0, 0, 0], [1, .7, 1]);
+      // Small, connected stamens give the flower a centre without a large
+      // featureless bead. Shared materials remain batched across all beds.
+      for (let n = 0; n < 7; n++) {
+        const a = n / 7 * Math.PI * 2;
+        const root = top.clone().addScaledVector(xAxis, Math.cos(a) * .013)
+          .addScaledVector(zAxis, Math.sin(a) * .013);
+        const tip = root.clone().addScaledVector(normal, .016);
+        addStem(B, [root, root.clone().lerp(tip, .5), tip], .0008, pollen, 2);
+        B.add(new THREE.SphereGeometry(.0022, 6, 4), pollen, tip.toArray());
+      }
     }
   }
 
   const potProfile = [[.105, 0], [.12, .018], [.15, .19], [.167, .205], [.17, .23], [.151, .238], [.142, .214], [.13, .035], [.105, .025], [.105, 0]];
-  const potGeo = new THREE.LatheGeometry(potProfile.map(p => new THREE.Vector2(...p)), 24);
+  const potGeo = new THREE.LatheGeometry(potProfile.map(p => new THREE.Vector2(...p)), 40);
   const pebble = new THREE.IcosahedronGeometry(.017, 0);
   for (const [index, bed] of beds.entries()) {
     const { x, z, width, soilY, side } = bed;
