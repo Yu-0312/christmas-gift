@@ -1,6 +1,6 @@
 # 頂樓煙火與歌曲 · v1.8.3
 
-煙火配樂使用本次提供的 Justin Bieber〈Mistletoe〉，從原曲 **2:10（130 秒）擷取至結尾**，另存為 `public/audio/christmas-finale.mp3`。片段解碼後長度為 **52.962698412698415 秒**，剪輯增益調整為 **−5.98 dB**；設定中的 `start: 0` 指這份已剪好音檔的開頭。完整歌曲則保留在[八音盒歌單](MUSIC-BOX.md)，兩者各自播放，不會一起出聲。
+煙火配樂使用本次提供的 Justin Bieber〈Mistletoe〉，從原曲 **2:10（130 秒）擷取至結尾**，另存為 `public/audio/christmas-finale-mistletoe.mp3`。片段解碼後長度為 **52.962698412698415 秒**，剪輯增益調整為 **−5.98 dB**；設定中的 `start: 0` 指這份已剪好音檔的開頭。完整歌曲則保留在[八音盒歌單](MUSIC-BOX.md)，兩者各自播放，不會一起出聲。
 
 坐下觀看時先預載歌曲，煙火開始即對齊演出時間播放。煙火維持 44 秒，結束後才顯示「聖誕節快樂／forever」，歌曲再陪伴約 8.96 秒至原片段結尾，不循環。中途抵達的觀眾從同一場演出的相應位置聆聽；已結束才加入則不直接播放或揭開祝福。
 
@@ -12,7 +12,7 @@
 
 ```json
 "finaleMusic": {
-  "url": "audio/christmas-finale.mp3",
+  "url": "audio/christmas-finale-mistletoe.mp3",
   "start": 0,
   "duration": 52.962698412698415,
   "volume": 0.85

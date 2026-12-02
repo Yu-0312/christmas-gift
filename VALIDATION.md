@@ -1,5 +1,9 @@
 # 發佈驗證紀錄
 
+## v1.8.4 · 更新後的配樂快取
+
+沿用 v1.8.3 已驗證的三首歌單與 Mistletoe 片段，將煙火音檔換為獨立的 `christmas-finale-mistletoe.mp3` 路徑，避免曾載入 v1.8.2 的瀏覽器沿用同網址舊歌曲的 HTTP 快取。片段 bytes 與播放器行為保持一致。正式建置與逐 bytes 發佈檢查通過。
+
 ## v1.8.3 · 三首循環歌單與 Mistletoe 煙火
 
 2026-12-02：八音盒改為本次提供的三首完整歌曲，依序為 Mistletoe、All I Want for Christmas Is You、Santa Tell Me；最後一首結束回到第一首。頂樓配樂改用 Mistletoe 原曲 2:10 至結尾，解碼長度 52.962698412698415 秒，配合原有 44 秒煙火與約 8.96 秒祝福尾聲。
