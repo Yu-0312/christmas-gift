@@ -1,5 +1,5 @@
 import { createQuestState, reduceQuest } from '../src/quest.js';
-import { ROOFTOP_SEATS } from '../src/roof-layout.js';
+import { ROOFTOP_SEATS, FIREWORKS_SEATS, isFireworksSeatPose } from '../src/roof-layout.js';
 
 export const ROOM_TTL = 24 * 60 * 60 * 1000;
 export const PRESENCE_TTL = 25 * 1000;
@@ -12,7 +12,7 @@ const ZONES = new Set(['cabin', 'roof', 'planet', 'space', 'transit']);
 // HULL's outer railing collider faces, not the smaller glass dome footprint.
 // Keep this renderer-free contract aligned with src/roof.js via geometry tests.
 export const ROOF_BOUNDS = { x0: -21.4, x1: 19.4, z0: -3.95, z1: 12.9, floorY: 7.66 };
-export const FIREWORKS_SEAT = ROOFTOP_SEATS.find(seat => seat.id === 'garden-right').position;
+export const FIREWORKS_SEAT = FIREWORKS_SEATS.find(seat => seat.id === 'terrace-right').position;
 export const FIREWORKS_DURATION = 44; // Seconds; startAt and serverNow use Unix milliseconds.
 const COMMANDS = new Set(['open', 'hold', 'drop', 'zero', 'quest', 'resetGifts', 'resetQuest', 'fireworks']);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -143,7 +143,7 @@ function occupiedSeatId(pose) {
   if (pose?.zone !== 'roof' || !pose.seated || !pose.active) return null;
   if (pose.seatId) return pose.seatId;
   // Old clients have no seat IDs. Their actual nearby seat still blocks a new
-  // claimant, while their existing seated/fireworks protocol remains accepted.
+  // claimant. Fireworks additionally require an outdoor seat below.
   let nearest = null, distance = .4;
   for (const seat of ROOFTOP_SEATS) {
     const next = distanceXZ(pose.position, seat.position);
@@ -215,13 +215,13 @@ function execute(room, player, command, now) {
     case 'fireworks':
       if(!available(player,'roof'))return commandError('wrong_zone');
       if(!player.pose.seated)return commandError('not_seated');
-      if(!ROOFTOP_SEATS.some(seat=>distanceXZ(player.pose.position,seat.position)<=1.6))return commandError('out_of_reach');
+      if(!isFireworksSeatPose(player.pose))return commandError('out_of_reach');
       // The winning room CAS selects one show for both visitors. A losing
       // simultaneous start reuses it on retry; snapshots never restart it.
       if(!world.fireworks || now>=world.fireworks.startAt+FIREWORKS_DURATION*1000){
         // Read the other accepted pose inside the same room CAS. Merely
         // claiming a locally seated partner cannot start a one-person show.
-        const partner=room.players.find(peer=>peer.id!==player.id&&available(peer,'roof')&&peer.pose.seated&&now-peer.lastSeen<PRESENCE_TTL&&ROOFTOP_SEATS.some(seat=>distanceXZ(peer.pose.position,seat.position)<=1.6));
+        const partner=room.players.find(peer=>peer.id!==player.id&&!peer.left&&now-peer.lastSeen<PRESENCE_TTL&&isFireworksSeatPose(peer.pose));
         if(!partner)return commandError('waiting_partner');
         world.fireworks={id:`${room.roomId}:${player.id}:${command.id}`,startAt:now,duration:FIREWORKS_DURATION};
       }

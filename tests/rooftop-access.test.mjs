@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { buildCabin } from '../src/cabin.js';
 import { buildRoof, ROOF } from '../src/roof.js';
 import { buildShip, DOME, HULL } from '../src/ship.js';
-import { ROOFTOP_SEATS } from '../src/roof-layout.js';
+import { ROOFTOP_SEATS, FIREWORKS_SEATS } from '../src/roof-layout.js';
 import { Player, RADIUS } from '../src/player.js';
 import { colliders, collisionLevel, interactives } from '../src/util.js';
 
@@ -43,11 +43,12 @@ function walk(player, points, visited=[]) {
   return visited;
 }
 
-test('real rooftop scene exposes an open doorway and four reachable, mode-aware seats',async t=>{
+test('real rooftop scene exposes an open doorway and two outdoor, mode-aware seats',async t=>{
   const {ship,roof,chosen,meshes}=fixture(t);
-  await t.test('seat IDs and eye positions match the authoritative layout, with a compatible default',()=>{
-    assert.deepEqual(roof.seats.map(seat=>seat.id),ROOFTOP_SEATS.map(seat=>seat.id));
-    assert.equal(roof.seat.id,'garden-right');assert.equal(roof.seats.length,4);
+  const terraceSpecs=FIREWORKS_SEATS;
+  await t.test('only outdoor seat IDs and eye positions are exposed, with an outdoor default',()=>{
+    assert.deepEqual(roof.seats.map(seat=>seat.id),terraceSpecs.map(seat=>seat.id));
+    assert.equal(roof.seat.id,'terrace-right');assert.equal(roof.seats.length,2);
     for(const seat of roof.seats){
       const spec=ROOFTOP_SEATS.find(spec=>spec.id===seat.id);
       assert.deepEqual(seat.pos.toArray(),[spec.position[0],spec.position[1]+spec.eyeHeight,spec.position[2]]);
@@ -56,23 +57,32 @@ test('real rooftop scene exposes an open doorway and four reachable, mode-aware 
     }
   });
 
+  await t.test('greenhouse benches remain visible scenery without an indoor person or seating interaction',()=>{
+    assert.equal(roof.boy,undefined);
+    assert.equal(roof.group.getObjectByName('boy'),undefined);
+    const people=[];roof.group.traverse(object=>{if(object.name==='boy-interaction-volume')people.push(object);});
+    assert.deepEqual(people,[roof.terraceBoy.hit],'the only person is the outdoor companion');
+    for(const id of ['garden-left','garden-right']){
+      assert.equal(roof.group.getObjectByName(`rooftop-seat-hit-${id}`),undefined);
+      assert.ok(!interactives.some(object=>object.userData.rooftopSeatId===id),'legacy indoor coordinates do not create a scene interaction');
+    }
+    const benchRay=new THREE.Raycaster(new THREE.Vector3(2.2,DOME.floorY+.7,5.81),new THREE.Vector3(0,-1,0),0,.3);
+    const bench=benchRay.intersectObjects(meshes,false).find(hit=>hit.object.material.visible!==false);
+    assert.ok(bench,'the existing greenhouse bench still has a rendered seat surface');
+    assert.ok(Math.abs(bench.point.y-(DOME.floorY+.54))<.01,'the original upholstered bench cushion is preserved');
+  });
+
   await t.test('both solo and co-op modes hide unavailable targets as well as guarding callbacks',()=>{
-    const left=roof.seats.find(seat=>seat.id==='garden-left');
     const terraceLeft=roof.seats.find(seat=>seat.id==='terrace-left');
-    assert.equal(roof.boy.root.visible,true);assert.equal(left.hit.visible,false);
     assert.equal(roof.terraceBoy.root.visible,true);assert.equal(terraceLeft.hit.visible,false);
-    left.hit.userData.interact.onClick();assert.deepEqual(chosen,[]);
     terraceLeft.hit.userData.interact.onClick();assert.deepEqual(chosen,[]);
-    roof.boy.hit.userData.interact.onClick();assert.deepEqual(chosen,['garden-right']);chosen.length=0;
     roof.terraceBoy.hit.userData.interact.onClick();assert.deepEqual(chosen,['terrace-right']);chosen.length=0;
-    roof.setCoopMode(true);assert.equal(roof.boy.root.visible,false);assert.equal(roof.boy.hit.visible,false);
+    roof.setCoopMode(true);
     assert.equal(roof.terraceBoy.root.visible,false);assert.equal(roof.terraceBoy.hit.visible,false);
-    roof.boy.hit.userData.interact.onClick();assert.deepEqual(chosen,[],'hidden NPC callback is inert');
     roof.terraceBoy.hit.userData.interact.onClick();assert.deepEqual(chosen,[],'hidden terrace NPC callback is inert');
     for(const seat of roof.seats){assert.equal(seat.hit.visible,true);seat.hit.userData.interact.onClick();}
-    assert.deepEqual(chosen,ROOFTOP_SEATS.map(seat=>seat.id));chosen.length=0;
-    roof.setCoopMode(false);left.hit.userData.interact.onClick();assert.deepEqual(chosen,[]);
-    assert.equal(left.hit.visible,false);assert.equal(roof.boy.root.visible,true);
+    assert.deepEqual(chosen,terraceSpecs.map(seat=>seat.id));chosen.length=0;
+    roof.setCoopMode(false);terraceLeft.hit.userData.interact.onClick();assert.deepEqual(chosen,[]);
     assert.equal(terraceLeft.hit.visible,false);assert.equal(roof.terraceBoy.root.visible,true);
   });
 

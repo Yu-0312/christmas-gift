@@ -8,3 +8,12 @@ export const ROOFTOP_SEATS = Object.freeze([
 ].map(seat => Object.freeze({ ...seat, position: Object.freeze(seat.position) })));
 
 export const getRooftopSeat = id => ROOFTOP_SEATS.find(seat => seat.id === id) ?? null;
+
+// Garden seats remain valid legacy room poses, but only the outdoor pair can
+// watch or trigger fireworks. Use feet coordinates, never the camera eye.
+export const FIREWORKS_SEATS = Object.freeze(ROOFTOP_SEATS.filter(seat => seat.kind === 'terrace'));
+export function isFireworksSeatPose(pose) {
+  if (!pose?.active || pose.zone !== 'roof' || !pose.seated || !Array.isArray(pose.position) || pose.position.length !== 3 || !pose.position.every(Number.isFinite)) return false;
+  const candidates = pose.seatId == null ? FIREWORKS_SEATS : FIREWORKS_SEATS.filter(seat => seat.id === pose.seatId);
+  return candidates.some(seat => Math.hypot(pose.position[0] - seat.position[0], pose.position[2] - seat.position[2]) <= .4 && Math.abs(pose.position[1] - seat.position[1]) <= .35);
+}

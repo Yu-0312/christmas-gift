@@ -1,3 +1,5 @@
+import { DOME } from '../src/ship.js';
+import { isOutsideGreenhouse } from '../src/roof-viewing.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -171,7 +173,7 @@ for (const returnAt of [45, 30]) test(`host frame returning from background at $
   const worldUpdates = source.slice(source.indexOf('    // world updates'), source.indexOf('    tree.update(t, dt)'));
   const calls = worldUpdates.match(/^    rooftop(?:Show\.setVisible|Clock\.advance)\([^\n]*$/gm);
   assert.equal(calls?.length, 2, 'the host frame must expose its show clock and visibility calls');
-  const frame = new Function('rooftopShow', 'rooftopClock', 'app', 'player', 'state', calls.join('\n'));
+  const frame = new Function('rooftopShow', 'rooftopClock', 'app', 'player', 'state', 'camera', 'DOME', 'isOutsideGreenhouse', calls.join('\n'));
   let milliseconds = 0;
   const focus = [];
   const f = fixture(t, {
@@ -182,7 +184,7 @@ for (const returnAt of [45, 30]) test(`host frame returning from background at $
   const clock = createRooftopShowClock(show, () => milliseconds);
   t.after(() => show.dispose());
   const hostFrame = () => frame(show, clock,
-    { started: true, atRose: false, transition: null }, { level: 1 }, { outside: false });
+    { started: true, atRose: false, transition: null }, { level: 1 }, { outside: false }, { position: { x: 10.5, y: 8.88, z: -1.65 } }, DOME, isOutsideGreenhouse);
   await f.music.preload(); hostFrame(); clock.startLocal(); await flush();
   assert.equal(f.sources.length, 1); assert.deepEqual(focus, [true]);
   milliseconds = 10000; f.context.currentTime = 110; hostFrame();

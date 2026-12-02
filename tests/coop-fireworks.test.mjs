@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { handleCoopRequest } from '../server/coop-api.js';
 import { MemoryStore } from '../server/stores.js';
 import { defaultPose, FIREWORKS_SEAT, FIREWORKS_DURATION } from '../server/coop-protocol.js';
-import { ROOFTOP_SEATS } from '../src/roof-layout.js';
+import { ROOFTOP_SEATS, FIREWORKS_SEATS, isFireworksSeatPose } from '../src/roof-layout.js';
 import { buildRoof } from '../src/roof.js';
 import { buildCabin } from '../src/cabin.js';
 import { DOME } from '../src/ship.js';
@@ -43,10 +43,11 @@ test('fireworks interaction anchor matches the actual roof seat, with feet on it
   try {
     buildCabin(scene, { toast: noop });
     const roof = buildRoof(scene, { toast: noop });
-    assert.ok(Math.abs(FIREWORKS_SEAT[0] - roof.seat.pos.x) < 1e-9);
-    assert.ok(Math.abs(FIREWORKS_SEAT[2] - roof.seat.pos.z) < 1e-9);
+    const terraceSeat = roof.seats.find(seat => seat.id === 'terrace-right');
+    assert.ok(Math.abs(FIREWORKS_SEAT[0] - terraceSeat.pos.x) < 1e-9);
+    assert.ok(Math.abs(FIREWORKS_SEAT[2] - terraceSeat.pos.z) < 1e-9);
     assert.equal(FIREWORKS_SEAT[1], DOME.floorY);
-    assert.ok(roof.seat.pos.y > FIREWORKS_SEAT[1], 'seat camera height must not be sent as avatar feet');
+    assert.ok(terraceSeat.pos.y > FIREWORKS_SEAT[1], 'seat camera height must not be sent as avatar feet');
   } finally {
     scene.traverse(object => { object.geometry?.dispose(); for (const material of [object.material].flat()) material?.dispose(); });
     colliders.splice(0, colliders.length, ...oldColliders);
@@ -56,21 +57,21 @@ test('fireworks interaction anchor matches the actual roof seat, with feet on it
   }
 });
 
-test('only an active seated visitor within 1.6 metres of the roof bench can start fireworks', async () => {
+test('only an active seated visitor within .4 metres of an outdoor chair can start fireworks', async () => {
   const h = harness(), a = await h.createPair();
   const cases = [
     [{ ...defaultPose(), seated: true }, 'wrong_zone'],
     [seated({ zone: 'space' }), 'wrong_zone'],
     [seated({ seated: false }), 'not_seated'],
     [seated({ active: false }), 'inactive'],
-    [seated({ position: [FIREWORKS_SEAT[0] + 1.601, FIREWORKS_SEAT[1], FIREWORKS_SEAT[2]] }), 'out_of_reach'],
+    [seated({ position: [FIREWORKS_SEAT[0] + .401, FIREWORKS_SEAT[1], FIREWORKS_SEAT[2]] }), 'out_of_reach'],
   ];
   for (const [i, [pose, error]] of cases.entries()) {
     const r = await h.tick(a, pose, [command(i + 1)]);
     assert.equal(r.status, 200); assert.deepEqual(r.body.acks, [{ id: i + 1, ok: false, error }]);
     assert.equal(r.body.world.fireworks, null);
   }
-  const r = await h.tick(a, seated({ position: [FIREWORKS_SEAT[0] + 1.599, FIREWORKS_SEAT[1], FIREWORKS_SEAT[2]] }), [command(cases.length + 1)]);
+  const r = await h.tick(a, seated({ position: [FIREWORKS_SEAT[0] + .399, FIREWORKS_SEAT[1], FIREWORKS_SEAT[2]] }), [command(cases.length + 1)]);
   assert.equal(r.body.acks[0].ok, true); assert.equal(r.body.world.fireworks.startAt, h.time);
 });
 
@@ -169,4 +170,41 @@ test('a new shared show waits for a present active seated partner, while an exis
   await h.tick(b, seated({ position: [...ROOFTOP_SEATS[2].position] }));
   h.advance(25_000);
   assert.equal((await request()).body.acks[0].error, 'waiting_partner', 'an expired presence cannot launch the next show');
+});
+
+test('outdoor eligibility accepts old outdoor poses but rejects indoor, spoofed and displaced seats', () => {
+  assert.deepEqual(FIREWORKS_SEATS.map(seat => seat.id), ['terrace-left', 'terrace-right']);
+  for (const seat of FIREWORKS_SEATS) {
+    const pose = seated({ position: [...seat.position], seatId: seat.id });
+    assert.equal(isFireworksSeatPose(pose), true);
+    const legacy = { ...pose }; delete legacy.seatId;
+    assert.equal(isFireworksSeatPose(legacy), true);
+    for (const changes of [{ seatId: 'garden-left' }, { seatId: 'unknown' }, { active: false }, { seated: false }, { zone: 'transit' }, { position: [seat.position[0], seat.position[1] + .351, seat.position[2]] }, { position: [seat.position[0], seat.position[1], seat.position[2] + .401] }, { position: [NaN, 7.66, -1.65] }]) assert.equal(isFireworksSeatPose({ ...pose, ...changes }), false);
+  }
+  for (const seat of ROOFTOP_SEATS.filter(seat => seat.kind === 'garden')) {
+    assert.equal(isFireworksSeatPose(seated({ position: [...seat.position], seatId: seat.id })), false);
+    assert.equal(isFireworksSeatPose(seated({ position: [...seat.position] })), false);
+  }
+});
+
+test('both indoor and mixed indoor/outdoor pairs are refused, including legacy poses and live-show joining', async () => {
+  const indoor = ROOFTOP_SEATS.filter(seat => seat.kind === 'garden');
+  for (const legacy of [false, true]) for (const [own, peer, error] of [
+    [indoor[0], indoor[1], 'out_of_reach'],
+    [indoor[0], FIREWORKS_SEATS[0], 'out_of_reach'],
+    [FIREWORKS_SEATS[0], indoor[1], 'waiting_partner'],
+  ]) {
+    const h = harness(), a = await h.create(), b = await h.join(a);
+    const pose = seat => seated({ position: [...seat.position], ...(legacy ? {} : { seatId: seat.id }) });
+    await h.tick(b, pose(peer));
+    const denied = await h.tick(a, pose(own), [command(1)]);
+    assert.equal(denied.body.acks[0].error, error); assert.equal(denied.body.world.fireworks, null);
+    // Reaching the outdoor pair is the only change needed to start normally.
+    await h.tick(b, pose(FIREWORKS_SEATS[1]));
+    const started = await h.tick(a, pose(FIREWORKS_SEATS[0]), [command(2)]);
+    assert.equal(started.body.acks[0].ok, true);
+    const interiorJoin = await h.tick(a, pose(indoor[0]), [command(3)]);
+    assert.equal(interiorJoin.body.acks[0].error, 'out_of_reach');
+    assert.deepEqual(interiorJoin.body.world.fireworks, started.body.world.fireworks);
+  }
 });

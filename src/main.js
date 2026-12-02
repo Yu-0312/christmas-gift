@@ -15,6 +15,8 @@ import { createFX } from './fx.js';
 import { buildGifts, gifts, openGift, resetGifts, updateGifts, setToyPointMode } from './gifts.js';
 import { buildShip, SHIP, DOME } from './ship.js';
 import { buildRoof, ROOF } from './roof.js';
+import { FIREWORKS_SEATS } from './roof-layout.js';
+import { isOutsideGreenhouse } from './roof-viewing.js';
 import { createForeverMoment } from './forever.js';
 import { createFinaleMusic } from './finale-music.js';
 import { createMusicBoxPlayer } from './music-box-player.js';
@@ -624,8 +626,7 @@ async function init() {
   // ---------------- a shared sky, then a private Christmas letter ----------------
   const foreverEl = document.getElementById('forever');
   const finaleMusic = createFinaleMusic({ clip: manifest.finaleMusic, getContext: getAudioContext, getOutput: getFinaleMusicOutput, acquireFocus: acquireFinaleAudioFocus });
-  // Face across the greenhouse, through its long glass wall. Looking along the
-  // old bench yaw put the bridge and repeated roof ribs across the whole show.
+  // The outdoor chairs face clear space beyond the terrace railing.
   const fireworksYaw = 0;
   const foreverMoment = createForeverMoment({
     scene,
@@ -641,16 +642,15 @@ async function init() {
   // stay out of frame, and the terrace view clears the deck railing. The show
   // and the greeting are re-anchored in front of whoever sits down.
   const WATCH_VIEWS = {
-    garden: { yaw: -1.0, pitch: .66, elevation: .70, distance: 72 },
     terrace: { yaw: -1.08, pitch: .30, elevation: .36, distance: 72 },
   };
   const watchLook = (v, el, d) => new THREE.Vector3(-Math.sin(v.yaw) * Math.cos(el), Math.sin(el), -Math.cos(v.yaw) * Math.cos(el)).multiplyScalar(d);
   app.watchView = seat => {
-    const v = WATCH_VIEWS[seat.kind] ?? WATCH_VIEWS.garden;
+    const v = WATCH_VIEWS.terrace;
     return { yaw: v.yaw, pitch: v.pitch, greeting: seat.pos.clone().add(watchLook(v, v.pitch, 1.6)) };
   };
   app.placeShowFor = seat => {
-    const v = WATCH_VIEWS[seat.kind] ?? WATCH_VIEWS.garden;
+    const v = WATCH_VIEWS.terrace;
     spaceFireworks.setPlacement?.(seat.pos.clone().add(watchLook(v, v.elevation, v.distance)), v.yaw, v.elevation);
   };
   const rooftopShow = createRooftopShow({
@@ -679,8 +679,8 @@ async function init() {
   app.sitBeside = (requestedSeat) => {
     if (app.seated || app.transition || !app.started || player.level !== 1 || app.atRose || state.outside) return false;
     const seat = roof.seats.find(item => item.id === requestedSeat?.id);
-    // In solo play a companion already sits on the left of each pair.
-    if (!seat || (!app.coop?.active && (seat.id === 'garden-left' || seat.id === 'terrace-left'))) return false;
+    // Only the outdoor chairs lead into the show. The left one has the solo companion.
+    if (!seat || !FIREWORKS_SEATS.some(item => item.id === seat.id) || (!app.coop?.active && seat.id === 'terrace-left')) return false;
     if (Math.hypot(player.pos.x - seat.pos.x, player.pos.z - seat.pos.z) > 2.3) {
       fx.toast('走近椅子，再坐下來看看星空。'); return false;
     }
@@ -697,7 +697,6 @@ async function init() {
     app.placeShowFor?.(seat);
     const start = camera.position.clone(), q0 = camera.quaternion.clone();
     const qEnd = new THREE.Quaternion().setFromEuler(new THREE.Euler(watchPitch, watchYaw, 0, 'YXZ'));
-    roof.boy.attention = !app.coop?.active && seat.kind === 'garden' ? 1 : 0;
     if (roof.terraceBoy) roof.terraceBoy.attention = !app.coop?.active && seat.kind === 'terrace' ? 1 : 0;
     sfxSoft();
     app.transition = {
@@ -722,7 +721,7 @@ async function init() {
     if (!app.seated || (app.transition && app.transition.kind !== 'seat')) return;
     const interrupted = app.transition?.kind === 'seat';
     if (interrupted) app.transition = null;
-    app.seated = false; app.seatId = null; player.seat = null; roof.boy.attention = 0; if (roof.terraceBoy) roof.terraceBoy.attention = 0;
+    app.seated = false; app.seatId = null; player.seat = null; if (roof.terraceBoy) roof.terraceBoy.attention = 0;
     app.coop?.cancelFireworks?.();
     rooftopShow.unwatch();
     const back = app.seatReturn;
@@ -914,7 +913,7 @@ async function init() {
       a.fn(t, dt);
     }
     rooftopClock.advance();
-    rooftopShow.setVisible(app.started && (player.level === 1 || state.outside) && !app.atRose && !app.transition);
+    rooftopShow.setVisible(app.started && (player.level === 1 || state.outside) && isOutsideGreenhouse(camera.position, DOME) && !app.atRose && !app.transition);
     tree.update(t, dt); bed.update(t, dt); ship.update(t); roof.update(t, dt, camera.position); foreverMoment.update(dt); rosePlanet.update(t, dt); updateHeld(t);
     fx.update(dt, t); updateGifts(dt, t); balloons.update(dt, t);
     app.coop.update(dt,t);

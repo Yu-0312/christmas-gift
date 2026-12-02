@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { Player } from '../src/player.js';
 import { colliders, easeInOut } from '../src/util.js';
-import { ROOFTOP_SEATS } from '../src/roof-layout.js';
+import { ROOFTOP_SEATS, FIREWORKS_SEATS } from '../src/roof-layout.js';
 
 // Run the production callbacks with real Three.js camera math and Player;
 // only presentation, room transport and audio boundaries are replaced.
@@ -30,14 +30,14 @@ function fixture(t, { active = false } = {}) {
   const calls = [], messages = [], anchors = [], modes = [], placements = [];
   let occupied = null;
   const state = { outside: false, shadowDirty: false }, app = { started: true, atRose: false, seated: false, seatId: null, transition: null };
-  const roof = { seats, boy: { attention: 0 }, setCoopMode: value => modes.push(value) };
+  const roof = { seats, terraceBoy: { attention: 0 }, setCoopMode: value => modes.push(value) };
   app.coop = {
     active, canSit: id => occupied !== id,
     fireworks() { calls.push(['fireworks', { seated: app.seated, seatId: app.seatId, position: player.seat?.toArray(), transitioning: !!app.transition }]); },
     cancelFireworks: () => calls.push(['cancel']),
   };
   const bindings = {
-    THREE, app, player, roof, state, camera, fx: { toast: text => messages.push(text) },
+    THREE, FIREWORKS_SEATS, app, player, roof, state, camera, fx: { toast: text => messages.push(text) },
     finaleMusic: { preload: () => { calls.push(['preload']); return Promise.resolve(null); } },
     foreverMoment: { setAnchor: (position, yaw) => anchors.push({ position: position.clone(), yaw }) },
     spaceFireworks: { setPlacement: (position, yaw, tilt) => placements.push({ position: position.clone(), yaw, tilt }) },
@@ -78,7 +78,7 @@ test('each outdoor seat uses its canonical camera endpoint and local constellati
     assert.deepEqual(f.calls.slice(before).map(([kind]) => kind), ['preload'], 'the walk-to-seat transition cannot start the show early');
     const view = f.app.watchView(seat);
     assert.ok(f.anchors.at(-1).position.distanceTo(view.greeting) < 1e-10);
-    assert.equal(f.anchors.at(-1).yaw, view.yaw); assert.equal(f.roof.boy.attention, 0);
+    assert.equal(f.anchors.at(-1).yaw, view.yaw); assert.equal(f.roof.terraceBoy.attention, f.app.coop.active ? 0 : 1);
     const placement = f.placements.at(-1), offset = placement.position.clone().sub(seat.pos);
     assert.ok(Math.abs(offset.length() - 72) < 1e-10);
     assert.ok(offset.y > 24 && offset.x > 50, 'terrace fireworks occupy the clear elevated eastern sky');
@@ -127,15 +127,15 @@ test('seating rejects invalid locations, foreign seats and occupied seats before
   assert.equal(f.app.sitBeside(seat), true); assert.equal(f.app.sitBeside(seat), false, 'a repeated click cannot create another transition');
 });
 
-test('solo reserves the boy seat, while room mode lets either garden seat publish a valid seated pose', t => {
-  const f = fixture(t), left = f.roof.seats.find(item => item.id === 'garden-left');
+test('solo reserves the companion seat, while room mode permits both outdoor seats only', t => {
+  const f = fixture(t), left = f.roof.seats.find(item => item.id === 'terrace-left');
   f.approach(left); assert.equal(f.app.sitBeside(left), false);
   f.app.coop.active = true; f.app.setCoopMode(true);
-  for (const seat of f.roof.seats) {
+  for (const seat of f.roof.seats.filter(item => item.kind === 'terrace')) {
     f.approach(seat); assert.equal(f.app.sitBeside(seat), true); f.finish();
     const [kind, pose] = f.calls.at(-1); assert.equal(kind, 'fireworks');
     assert.deepEqual(pose, { seated: true, seatId: seat.id, position: seat.pos.toArray(), transitioning: false });
-    assert.equal(f.roof.boy.attention, 0);
+    assert.equal(f.roof.terraceBoy.attention, 0);
     f.app.standUp();
   }
   assert.equal(f.calls.filter(([kind]) => kind === 'local').length, 0);
@@ -170,11 +170,23 @@ test('same-room reconnection preserves both an arriving and an already-seated wa
 });
 
 test('standing after a completed seat restores the real Player foot position and cancels pending fireworks', t => {
-  const f = fixture(t, { active: true }), seat = f.roof.seats.find(item => item.id === 'garden-right');
+  const f = fixture(t, { active: true }), seat = f.roof.seats.find(item => item.id === 'terrace-right');
   f.approach(seat); const original = f.player.pos.clone();
   f.app.sitBeside(seat); f.finish(); f.app.standUp();
   assert.equal(f.app.seated, false); assert.equal(f.app.seatId, null); assert.equal(f.player.seat, null);
   assert.ok(f.player.pos.equals(original)); assert.equal(f.camera.position.y, f.player.floorY + f.player.eye);
   assert.deepEqual(f.calls.slice(-2).map(([kind]) => kind), ['cancel', 'unwatch']);
   const after = f.calls.length; f.app.standUp(); assert.equal(f.calls.length, after, 'repeated stand-up is harmless');
+});
+
+for (const active of [false, true]) test(`indoor seats cannot preload or start fireworks in ${active ? 'co-op' : 'solo'}`, t => {
+  const f = fixture(t, { active });
+  for (const seat of f.roof.seats.filter(item => item.kind === 'garden')) {
+    f.approach(seat);
+    assert.equal(f.app.sitBeside(seat), false);
+    assert.equal(f.app.seated, false);
+    assert.equal(f.app.transition, null);
+  }
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.placements, []);
 });

@@ -6,7 +6,7 @@ import { createCoopAvatar, animateCoopAvatar, disposeCoopAvatar } from './co-op-
 import { gifts, openGift, resetGifts } from './gifts.js';
 import { state } from './util.js';
 import { tr } from './i18n.js';
-import { ROOFTOP_SEATS } from './roof-layout.js';
+import { ROOFTOP_SEATS, isFireworksSeatPose } from './roof-layout.js';
 
 // Story progress and possession are separate: after a carrier leaves, the
 // same empty/filled can returns to its home without replaying a quest step.
@@ -56,7 +56,7 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
   const client=new CoopClient({getPose,onSnapshot:applySnapshot,onStatus(kind){syncCoopMode();ui?.status(kind);if(kind==='solo'||kind==='expired')cleanupRemote();else if(kind==='connected')fireworksIntent.connected();}});
   const fireworksIntent=createCoopFireworksIntent({
     client,
-    canStart:()=>!!app.started&&!!app.seated&&!!player.seat&&!app.transition&&!app.atRose&&!state.outside&&player.level===1,
+    canStart:()=>!!player.seat&&!app.transition&&isFireworksSeatPose(getPose()),
     onWaiting:()=>fx.toast('正在重新連線；留在座位上，連上後會開始煙火。'),
     onDenied:ack=>fx.toast(ack.error==='waiting_partner'?'等對方也坐下來，煙火就會一起開始。':'煙火還沒開始。請起身，再坐到椅子上。'),
   });
@@ -130,13 +130,14 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
       // sits second (or notices the other has) sends the one request.
       {
         const other=data.players.find(p=>p.id!==data.selfId&&!p.left);
-        const otherSeated=!!other?.pose?.active&&other.pose.zone==='roof'&&!!other.pose.seated;
+        const otherSeated=isFireworksSeatPose(other?.pose);
+        const outdoorSeated=!!player.seat&&!app.transition&&isFireworksSeatPose(getPose());
         const live=!!world.fireworks&&data.serverNow<world.fireworks.startAt+(world.fireworks.duration??44)*1000;
-        if(!app.seated)pairRequested=false;
+        if(!outdoorSeated)pairRequested=false;
         // Observing the partner's show consumes this sitting cycle too. Without
         // this latch the observer starts another show at the 44-second boundary.
-        else if(live&&player.seat&&!app.transition)pairRequested=true;
-        else if(otherSeated&&!live&&!pairRequested&&player.seat&&!app.transition)requestPair();
+        else if(live)pairRequested=true;
+        else if(otherSeated&&!pairRequested)requestPair();
       }
       const peer=data.players.find(p=>p.id!==data.selfId);
       if(peer&&(!remote||peer.id!==remoteId||peer.style!==remoteStyle)){
@@ -162,7 +163,7 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
     get active(){return client.active;},get applying(){return applying;},client,
     open(gift){return command('open',{gift:gift.i});},
     fireworks(){return requestPair();},
-    peerSeated(){const other=snapshot?.players.find(p=>p.id!==client.session?.selfId&&!p.left);return !!other?.pose?.active&&other.pose.zone==='roof'&&!!other.pose.seated;},
+    peerSeated(){const other=snapshot?.players.find(p=>p.id!==client.session?.selfId&&!p.left);return isFireworksSeatPose(other?.pose);},
     cancelFireworks(){cancelPair();},
     seatOccupant(id){
       if(!client.session)return null;

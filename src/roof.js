@@ -5,7 +5,7 @@ import { buildBoy } from './boy.js';
 import { M, candyCane } from './cabin.js';
 import { buildWinterPlanting, buildWinterFir } from './roof-botany.js';
 import { buildRoofTerrace } from './roof-terrace.js';
-import { ROOFTOP_SEATS } from './roof-layout.js';
+import { FIREWORKS_SEATS } from './roof-layout.js';
 import { tr } from './i18n.js';
 import {
   srand, canvasTex, noiseSpeckle, rbox, mesh, makeInteractive, addBoxCollider, addCircleCollider,
@@ -333,46 +333,36 @@ export function buildRoof(scene, fx) {
   });
   collisionLevel.current = 1; addCircleCollider(tx, tz, 0.45, 'tele'); collisionLevel.current = 0;
   D.build(g, 'roof-deck');
-  const terrace = buildRoofTerrace(g, ROOFTOP_SEATS, deckTex);
+  const terrace = buildRoofTerrace(g, FIREWORKS_SEATS, deckTex);
 
-  // ================= the boy on the bench =================
-  const boy = buildBoy();
-  const benchX = cx - 3.2, benchZ = cz + 1.35;
-  boy.root.position.set(benchX - 0.3, FY + 0.48, benchZ - 0.04);
-  boy.root.rotation.y = Math.PI; // facing -z: across the aisle, out through the glass toward Earth
-  g.add(boy.root);
+  // The greenhouse benches remain scenery; the fireworks seats are outdoors.
   let coopMode = false;
-  const seats = ROOFTOP_SEATS.map(spec => ({ ...spec, pos: new THREE.Vector3(...spec.position).add(new THREE.Vector3(0, spec.eyeHeight, 0)), pitch: .1 }));
-  const seat = seats.find(item => item.id === 'garden-right');
+  const seats = FIREWORKS_SEATS.map(spec => ({ ...spec, pos: new THREE.Vector3(...spec.position).add(new THREE.Vector3(0, spec.eyeHeight, 0)), pitch: .1 }));
+  const seat = seats.find(item => item.id === 'terrace-right');
   for (const item of seats) {
-    const outdoor = item.kind === 'terrace';
-    const hit = new THREE.Mesh(new THREE.BoxGeometry(outdoor ? .79 : .76, outdoor ? 1.02 : .62, outdoor ? .84 : .44), new THREE.MeshBasicMaterial({ visible: false }));
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(.79, 1.02, .84), new THREE.MeshBasicMaterial({ visible: false }));
     hit.name = `rooftop-seat-hit-${item.id}`;
-    hit.position.set(item.position[0], FY + (outdoor ? .54 : .57), item.position[2]);
+    hit.position.set(item.position[0], FY + .54, item.position[2]);
     hit.userData.rooftopSeatId = item.id; g.add(hit); item.hit = hit;
-    item.available = item.id !== 'garden-left' && item.id !== 'terrace-left';
-    const label = () => tr(outdoor ? '坐下 · 看露台的星空' : '坐下 · 並肩看星星');
+    item.available = item.id !== 'terrace-left';
+    const label = () => tr('坐下 · 看露台的星空');
     makeInteractive(hit, null, () => {
-      if (!item.available || ((item.id === 'garden-left' || item.id === 'terrace-left') && !coopMode)) return;
+      if (!item.available || (item.id === 'terrace-left' && !coopMode)) return;
       globalThis.window?.__app?.sitBeside(item);
     }, { priority: 2, labelFn: label });
   }
-  makeInteractive(boy.hit, '点击 · 坐到他身边', () => { if (!coopMode) globalThis.window?.__app?.sitBeside(seat); }, { priority: 2 });
-  // In solo play the same companion is already waiting on the terrace too, in
-  // the left chair, so either pair of seats has someone to watch the sky with.
+  // The only solo companion waits in the left outdoor chair.
   const terraceBoy = buildBoy(), terraceLeft = seats.find(item => item.id === 'terrace-left'), terraceRight = seats.find(item => item.id === 'terrace-right');
-  const benchOffset = boy.root.position.clone().sub(new THREE.Vector3(...seats.find(item => item.id === 'garden-left').position));
   // Keep this seated model's sole plane on the deck; its pelvis settles into
   // the cushion instead of hovering five centimetres above the floor.
-  terraceBoy.root.position.set(terraceLeft.position[0] + benchOffset.x, FY + .48, terraceLeft.position[2] + benchOffset.z - .02);
+  terraceBoy.root.position.set(terraceLeft.position[0], FY + .48, terraceLeft.position[2] - .02);
   terraceBoy.root.rotation.y = Math.PI; terraceBoy.root.name = 'terrace-companion';
   g.add(terraceBoy.root);
   makeInteractive(terraceBoy.hit, '点击 · 坐到他身边', () => { if (!coopMode) globalThis.window?.__app?.sitBeside(terraceRight); }, { priority: 2 });
   function setCoopMode(active) {
     coopMode = !!active;
-    boy.root.visible = boy.hit.visible = !coopMode;
     terraceBoy.root.visible = terraceBoy.hit.visible = !coopMode;
-    for (const id of ['garden-left', 'terrace-left']) { const left = seats.find(item => item.id === id); left.available = left.hit.visible = coopMode; }
+    terraceLeft.available = terraceLeft.hit.visible = coopMode;
   }
   setCoopMode(false);
 
@@ -396,9 +386,8 @@ export function buildRoof(scene, fx) {
 
   return {
     group: g,
-    boy, terraceBoy, seat, seats, terrace, setCoopMode,
+    terraceBoy, seat, seats, terrace, setCoopMode,
     update(t, dt, viewer) {
-      if (boy.root.visible) boy.update(t, dt, viewer);
       if (terraceBoy.root.visible) terraceBoy.update(t, dt, viewer);
       wob.v += (-30 * wob.x - 2.5 * wob.v) * dt; wob.x += wob.v * dt;
       tree.rotation.z = wob.x * 0.06; tree.rotation.x = wob.x * 0.03;

@@ -45,13 +45,16 @@ function server() {
   return { store, fetch, call, create, join, tick, advance(ms) { now += ms; } };
 }
 
-test('every garden and terrace seat accepts canonical feet and can start the shared fireworks', async () => {
-  const h = server(), self = await h.create(), peer = await h.join(self);
-  for (const [i, seat] of ROOFTOP_SEATS.entries()) {
-    await h.tick(peer, seated(ROOFTOP_SEATS[(i + 2) % ROOFTOP_SEATS.length]));
+test('all legacy seats accept canonical feet but only the two outdoor chairs can start fireworks', async () => {
+  for (const seat of ROOFTOP_SEATS) {
+    const h = server(), self = await h.create(), peer = await h.join(self);
+    const companion = ROOFTOP_SEATS.find(candidate => candidate.kind === 'terrace' && candidate.id !== seat.id);
+    await h.tick(peer, seated(companion));
     const pose = seated(seat); pose.position[0] += .05;
-    const response = await h.tick(self, pose, [fireworks(i + 1)]);
-    assert.equal(response.status, 200); assert.equal(response.body.acks[0].ok, true);
+    const response = await h.tick(self, pose, [fireworks(1)]);
+    assert.equal(response.status, 200);
+    assert.equal(response.body.acks[0].ok, seat.kind === 'terrace');
+    if (seat.kind === 'garden') { assert.equal(response.body.acks[0].error, 'out_of_reach'); assert.equal(response.body.world.fireworks, null); }
     const accepted = response.body.players.find(player => player.id === self.selfId).pose;
     assert.equal(accepted.seatId, seat.id); assert.deepEqual(accepted.position, seat.position);
     assert.equal(accepted.seated, true); assert.equal(response.body.seatConflict, undefined);
@@ -133,13 +136,13 @@ test('standing, leaving and presence expiry release seats, and resuming cannot r
 });
 
 test('legacy seated poses remain valid and reserve their nearby chair against new clients', async () => {
-  const h = server(), a = await h.create(), b = await h.join(a), seat = ROOFTOP_SEATS[1];
+  const h = server(), a = await h.create(), b = await h.join(a), seat = ROOFTOP_SEATS[2];
   const legacy = seated(seat); delete legacy.seatId;
   const original = await h.tick(a, legacy, [fireworks(1)]);
   assert.equal(original.status, 200); assert.equal(original.body.acks[0].error, 'waiting_partner');
   assert.deepEqual(original.body.players.find(player => player.id === a.selfId).pose, legacy);
   const denied = await h.tick(b, seated(seat)); assert.equal(denied.body.seatConflict?.occupiedBy, a.selfId);
-  const other = await h.tick(b, seated(ROOFTOP_SEATS[0]), [fireworks(1)]);
+  const other = await h.tick(b, seated(ROOFTOP_SEATS[3]), [fireworks(1)]);
   assert.equal(other.body.acks[0].ok, true);
 });
 
@@ -281,4 +284,24 @@ test('remote shadows stay idle at rest but refresh for turning, seated changes a
   state.shadowDirty = false; f.coop.update(.2, 2); assert.equal(state.shadowDirty, true, 'an ongoing stationary wave continues moving the shadow');
   await h.tick(peer, seated(ROOFTOP_SEATS[2])); await f.coop.client.tick();
   state.shadowDirty = false; f.coop.update(.2, 2.2); assert.equal(state.shadowDirty, true, 'the final resting arm pose replaces the waving shadow');
+});
+
+test('the client never requests a show for an indoor seat or treats an indoor peer as ready', async t => {
+  const h = server(), owner = await h.create();
+  await h.tick(owner, seated(ROOFTOP_SEATS[2]));
+  const f = adapter(t, h); await f.coop.client.connect({ roomId: owner.roomId, name: '依依', style: 'girl' });
+  f.sit(ROOFTOP_SEATS[1]);
+  assert.equal((await f.coop.fireworks()).error, 'not_seated');
+  await f.coop.client.tick();
+  assert.equal(f.coop.client.pending.length, 0); assert.equal(f.coop.client.snapshot.world.fireworks, null);
+  f.app.standUp(); await h.tick(owner, seated(ROOFTOP_SEATS[0])); f.sit(ROOFTOP_SEATS[3]);
+  await f.coop.client.tick();
+  assert.equal(f.coop.peerSeated(), false); assert.equal(f.coop.client.pending.length, 0);
+  const oldIndoor = seated(ROOFTOP_SEATS[0]); delete oldIndoor.seatId;
+  await h.tick(owner, oldIndoor); await f.coop.client.tick();
+  assert.equal(f.coop.peerSeated(), false); assert.equal(f.coop.client.pending.length, 0);
+  const oldOutdoor = seated(ROOFTOP_SEATS[2]); delete oldOutdoor.seatId;
+  await h.tick(owner, oldOutdoor); await f.coop.client.tick();
+  assert.equal(f.coop.peerSeated(), true); assert.equal(f.coop.client.pending.length, 1);
+  await f.coop.client.tick(); assert.ok(f.coop.client.snapshot.world.fireworks);
 });
