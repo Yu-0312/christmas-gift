@@ -191,7 +191,9 @@ function commandError(code) { return {ok:false,error:code}; }
 function execute(room, player, command, now) {
   const world=room.world,index=command.gift;
   if (!player.pose.active || player.left) return commandError('inactive');
-  if (['open','hold'].includes(command.type) && !nearGift(room,player,index)) return commandError('out_of_reach');
+  // Gifts open from anywhere in the cabin; holding a toy still needs arms' reach.
+  if (command.type==='open' && !available(player,'cabin')) return commandError('out_of_reach');
+  if (command.type==='hold' && !nearGift(room,player,index)) return commandError('out_of_reach');
   switch(command.type) {
     case 'open': world.opened[index]=true;return {ok:true};
     case 'hold':
@@ -217,6 +219,10 @@ function execute(room, player, command, now) {
       // The winning room CAS selects one show for both visitors. A losing
       // simultaneous start reuses it on retry; snapshots never restart it.
       if(!world.fireworks || now>=world.fireworks.startAt+FIREWORKS_DURATION*1000){
+        // Read the other accepted pose inside the same room CAS. Merely
+        // claiming a locally seated partner cannot start a one-person show.
+        const partner=room.players.find(peer=>peer.id!==player.id&&available(peer,'roof')&&peer.pose.seated&&now-peer.lastSeen<PRESENCE_TTL&&ROOFTOP_SEATS.some(seat=>distanceXZ(peer.pose.position,seat.position)<=1.6));
+        if(!partner)return commandError('waiting_partner');
         world.fireworks={id:`${room.roomId}:${player.id}:${command.id}`,startAt:now,duration:FIREWORKS_DURATION};
       }
       return {ok:true};

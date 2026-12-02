@@ -216,14 +216,13 @@ export function buildGifts(scene, fx, manifest = {}) {
     };
     gifts.push(gift);
     makeInteractive(inner, '點擊 · 拆開禮盒', () => {
-      if (!giftInReach(gift)) { fx.toast('再靠近一點，就能拆開這份禮物'); return; }
+      if (!giftInReach(gift)) return;
       openGift(gift, fx);
     }, {
       priority: 3,
-      // Picking a distant box gives guidance; opening is governed by the
-      // same horizontal reach as the room server, including in zero gravity.
-      reach: 6,
-      labelFn: () => giftInReach(gift) ? '點擊 · 拆開禮盒' : '再靠近一點 · 拆開這份禮物',
+      // Any box you can see from inside the cabin opens; there is no walking
+      // distance to cover first, in solo play or in a shared room.
+      reach: 12,
     });
     fx.addFloater(g, { hover: rr(0.9, 1.6) });
     gift.floater = fx.floaters[fx.floaters.length - 1];
@@ -232,10 +231,10 @@ export function buildGifts(scene, fx, manifest = {}) {
   return gifts;
 }
 
-export const REACH = 2.1;
+// Opening has no distance limit: anywhere in the cabin counts as in reach.
+export const REACH = Infinity;
 export function giftInReach(gift) {
-  const p = window.__app?.player; if (!p || p.level !== 0) return false;
-  return Math.hypot(p.pos.x - gift.home.x, p.pos.z - gift.home.z) <= REACH;
+  const p = window.__app?.player; return !!p && p.level === 0 && !!gift;
 }
 export function nearestGiftInReach() {
   let best = null, bd = 1e9; const p = window.__app?.player; if (!p) return null;
@@ -393,10 +392,30 @@ function makeToyWrapper(scene, gift, manifest) {
     toy.points = null; // (point-cloud mode was removed with the wireframe mode)
 
   }
+  fitToyHitProxy(toy);
   toy.homeYaw = yaw;
   toy.name = gift.def.name;
   makeInteractive(inner, `點擊 · 抱起${toy.name}`, () => window.__app?.toggleHold(toy), { priority: 0, labelFn: () => (toy.held ? `點擊 · 放下${toy.name}` : `點擊 · 抱起${toy.name}`) });
   return toy;
+}
+
+// Hover picking runs every other frame. Ray-testing tens of thousands of plush
+// pile fibres there made walking hitch, so each toy is picked through one
+// invisible box that follows its body; the detailed meshes opt out of raycasts.
+const noRaycast = () => {};
+const hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
+function fitToyHitProxy(toy) {
+  const model = toy.mesh; if (!model) return;
+  model.traverse(o => { if (o.isMesh || o.isPoints) o.raycast = noRaycast; });
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3(), inverse = new THREE.Matrix4().copy(toy.body.matrixWorld).invert(), local = new THREE.Box3();
+  model.traverse(o => { if ((o.isMesh || o.isPoints) && o.geometry) { o.geometry.computeBoundingBox?.(); if (o.geometry.boundingBox) { local.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld).applyMatrix4(inverse); box.union(local); } } });
+  if (box.isEmpty()) return;
+  const size = box.getSize(new THREE.Vector3()).multiplyScalar(1.04), centre = box.getCenter(new THREE.Vector3());
+  if (toy.hitProxy) { toy.hitProxy.geometry.dispose(); toy.hitProxy.removeFromParent(); }
+  const proxy = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), hitMaterial);
+  proxy.name = 'toy-hit-proxy'; proxy.position.copy(centre); proxy.castShadow = proxy.receiveShadow = false;
+  toy.body.add(proxy); toy.hitProxy = proxy;
 }
 
 export async function applyGiftModel(entry, toy, placeholder) {
@@ -408,7 +427,7 @@ export async function applyGiftModel(entry, toy, placeholder) {
     toy.body.remove(placeholder);
     // The plush materials/texture are shared, but each merged geometry belongs to this toy.
     placeholder.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
-    toy.body.add(root); toy.mesh = root; toy.head = null;
+    toy.body.add(root); toy.mesh = root; toy.head = null; fitToyHitProxy(toy);
     toy.modelStatus = 'imported'; toy.modelError = null; state.shadowDirty = true;
     return true;
   } catch (error) {

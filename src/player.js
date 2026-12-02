@@ -117,7 +117,7 @@ export class Player {
     const speed = (this.crouch ? 0.9 : run ? 3.1 : 1.65);
     const dir = new THREE.Vector3(fx, 0, fz);
     if (dir.lengthSq() > 0) dir.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw).multiplyScalar(speed);
-    this.vel.lerp(dir, 1 - Math.exp(-dt * 9));
+    this.vel.lerp(dir, 1 - Math.exp(-dt * (dir.lengthSq() > 0 ? 7 : 8)));
     const prev = this.pos.clone();
     this.pos.addScaledVector(this.vel, dt);
     this.collide();
@@ -129,10 +129,13 @@ export class Player {
       const stride = run ? 0.75 : 0.6;
       if (this.stepAcc > stride) { this.stepAcc = 0; sfxStep(this.crouch ? 0.5 : run ? 1.1 : 0.8); }
     }
-    const bobAmt = Math.min(1, this.vel.length() / 1.6);
+    // A soft sway rather than a step-by-step bounce; it eases in and out with
+    // speed so starting and stopping never jolts the view.
+    this.bobAmt = (this.bobAmt ?? 0) + (Math.min(1, this.vel.length() / 1.6) - (this.bobAmt ?? 0)) * (1 - Math.exp(-dt * 5));
+    const bobAmt = this.bobAmt;
     const targetEye = this.crouch ? CROUCH : STAND;
     this.eye += (targetEye - this.eye) * (1 - Math.exp(-dt * 7));
-    this.camera.position.set(this.pos.x, this.floorY + this.eye + Math.sin(this.bob) * 0.012 * bobAmt, this.pos.z);
+    this.camera.position.set(this.pos.x, this.floorY + this.eye + Math.sin(this.bob) * 0.0045 * bobAmt, this.pos.z);
     this.camera.rotation.set(0, 0, 0, 'YXZ');
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.yaw; this.camera.rotation.x = this.pitch;

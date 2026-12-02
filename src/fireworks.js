@@ -31,7 +31,11 @@ const score = [
   id, chapter, kind, start, life, count, origin: Object.freeze(origin), radius, tilt, palette: Object.freeze(palette),
 }));
 export const SPACE_FIREWORKS_SCORE = Object.freeze(score);
-const COUNT = score.reduce((total, event) => total + event.count, 0);
+// Every burst except the low comet fans is preceded by a visible rocket climbing
+// from below on a short sparkling tail, so shells read as launched, not spawned.
+const ROCKET = 14, ROCKET_FLIGHT = .9;
+const hasRocket = event => event.kind !== 'fan';
+const COUNT = score.reduce((total, event) => total + event.count + (hasRocket(event) ? ROCKET : 0), 0);
 
 function seedValue(seed) {
   if (typeof seed === 'string') {
@@ -51,23 +55,40 @@ function fillParticles(attributes, seed) {
   const random = randomFor(seed), color = new THREE.Color();
   const target = new THREE.Vector3(), velocity = new THREE.Vector3();
   let index = 0;
+  const rocketColor = new THREE.Color('#ffdca8');
   for (const event of score) {
+    if (hasRocket(event)) {
+      const climb = 20 + random() * 6, sway = (random() - .5) * 3.2, launch = Math.max(0, event.start - ROCKET_FLIGHT);
+      const flight = event.start - launch, drag = 1.4;
+      for (let r = 0; r < ROCKET; r++, index++) {
+        const delay = r * .03, life = Math.max(.05, flight - delay * .4), j = index * 3, k = index * 4;
+        attributes.position.array.set([event.origin[0] + sway, event.origin[1] - climb, event.origin[2]], j);
+        target.set(-sway, climb, 0);
+        velocity.copy(target).multiplyScalar(drag / (1 - Math.exp(-drag * Math.max(.2, flight))));
+        velocity.toArray(attributes.aVelocity.array, j); target.toArray(attributes.aFormation.array, j);
+        color.copy(rocketColor).lerp(new THREE.Color(event.palette[0]), r / ROCKET * .5).multiplyScalar(1 - r / (ROCKET + 4)).toArray(attributes.aColor.array, j);
+        attributes.aTiming.array.set([launch + delay, life, drag, -.25], k);
+        attributes.aStyle.array.set([.07 - r * .0025, .16, launch, Math.max(.05, flight)], k);
+      }
+    }
     const palette = event.palette.map(hex => new THREE.Color(hex));
     const cos = Math.cos(event.tilt), sin = Math.sin(event.tilt);
     for (let i = 0; i < event.count; i++, index++) {
       let drag = .78, gravity = -.30, trail = .22, delay = random() * .28;
       const u = (i + random() * .7) / event.count;
       if (event.kind === 'fan') {
-        const branch = i % 9, angle = (branch / 8 - .5) * 1.35 + event.tilt;
+        const branch = i % 9, angle = (branch / 8 - .5) * 1.35 + event.tilt + (random() - .5) * .07;
         const strength = event.radius * (.82 + random() * .18);
         velocity.set(Math.sin(angle) * strength * .55, Math.cos(angle) * strength, (random() - .5) * .42);
         drag = .24; gravity = -.52; trail = .34 + random() * .18; delay = random() * .90;
         const age = .55 + u * 2.3, travel = (1 - Math.exp(-drag * age)) / drag;
         target.copy(velocity).multiplyScalar(travel); target.y += .5 * gravity * age * age;
       } else if (event.kind === 'willow') {
-        const angle = i % 41 / 41 * Math.PI * 2 + event.tilt, spread = 2.4 + random() * 2.8;
-        velocity.set(Math.cos(angle) * spread, 2.8 + random() * 2.3, Math.sin(angle) * .92);
-        drag = .38; gravity = -.72; trail = .50 + random() * .28; delay = random() * .36;
+        // A round gold burst whose long-tailed stars then droop like willow
+        // branches, instead of a tight upward crown that bloomed into a block.
+        const angle = random() * Math.PI * 2 + event.tilt, speed = 6.2 + random() * 2.4;
+        velocity.set(Math.cos(angle) * speed, Math.sin(angle) * speed * .85 + 1.2, (random() - .5) * 1.1);
+        drag = .95; gravity = -.62; trail = .55 + random() * .30; delay = random() * .22;
         const age = 1.0 + u * (event.life - 1.6), travel = (1 - Math.exp(-drag * age)) / drag;
         target.copy(velocity).multiplyScalar(travel); target.y += .5 * gravity * age * age;
       } else {
@@ -112,7 +133,9 @@ function fillParticles(attributes, seed) {
       const life = (event.life - delay) * (.90 + random() * .10), j = index * 3, k = index * 4;
       attributes.position.array.set(event.origin, j);
       velocity.toArray(attributes.aVelocity.array, j); target.toArray(attributes.aFormation.array, j);
-      color.copy(palette[i % palette.length]).multiplyScalar(.86 + random() * .25).toArray(attributes.aColor.array, j);
+      // Comet fans stack many stars along nine lines; keep each one dimmer so the
+      // additive pile-up stays a soft fan, not a blown-out block under bloom.
+      color.copy(palette[i % palette.length]).multiplyScalar((.86 + random() * .25) * (event.kind === 'fan' ? .5 : event.kind === 'willow' ? .7 : 1)).toArray(attributes.aColor.array, j);
       attributes.aTiming.array.set([event.start + delay, life, drag, gravity], k);
       attributes.aStyle.array.set([.095 + random() * .060, trail, event.start, event.life], k);
     }
@@ -159,7 +182,17 @@ const vertexShader = `
     vAxis=span>.001?delta/span:vec2(0.0,1.0);
     vHalfSpan=min(span/box,.88);vWidth=max(.06,2.0*radius/box);
     float envelope=smoothstep(0.0,.22,age)*(1.0-smoothstep(life*.55,life,age));
+    // Bursts flash white-hot, then cool into their palette; long-lived stars
+    // glitter as they fade instead of dimming uniformly.
+    if(life>2.0){
+      vColor=mix(vec3(1.0,.95,.86)*1.12,aColor,smoothstep(.04,.55,age));
+      float phase=aStyle.x*977.0+aTiming.x*31.0;
+      envelope*=mix(1.0,.42+.58*abs(sin(age*(17.0+aStyle.x*90.0)+phase)),smoothstep(life*.45,life*.75,age));
+    }
     if(uReducedMotion)envelope=smoothstep(0.0,1.4,age)*(1.0-smoothstep(max(1.4,life-2.1),life,age))*.48;
+    // Hundreds of stars share one birth point; fading them in as they leave it
+    // stops the additive pile-up that bloom turned into a bright square.
+    if(!uReducedMotion)envelope*=smoothstep(.25,2.4,length(head-position));
     vAlpha=envelope*uOpacity*(1.0-smoothstep(42.3,44.0,uTime));
   }`;
 const fragmentShader = `
@@ -174,9 +207,11 @@ const fragmentShader = `
     vec2 offset=vec2(max(abs(along)-vHalfSpan,0.0),across);
     float d2=dot(offset,offset),w2=vWidth*vWidth;
     float core=exp(-d2/max(.001,w2*.16));
-    float glow=exp(-d2/max(.004,w2*.85))*.16;
+    float glow=exp(-d2/max(.004,w2*.55))*.14;
     float tip=exp(-dot(p-vAxis*vHalfSpan,p-vAxis*vHalfSpan)/max(.001,w2*.12));
-    float alpha=(core*.62+glow+tip*.22)*vAlpha;
+    // Fade to zero well inside the point sprite so bloom never shows its square.
+    float edge=(1.0-smoothstep(.62,.98,abs(p.x)))*(1.0-smoothstep(.62,.98,abs(p.y)));
+    float alpha=(core*.66+glow+tip*.26)*vAlpha*edge;
     if(alpha<.003)discard;
     gl_FragColor=vec4(vColor*(1.08+tip*.22),alpha);
     #include <colorspace_fragment>
@@ -192,9 +227,14 @@ export function createSpaceFireworks({ scene, anchor, yaw = 0, reducedMotion } =
   if (!scene?.isObject3D) throw new TypeError('Space fireworks require a scene.');
   if (!anchor?.isVector3 || ![anchor.x, anchor.y, anchor.z, yaw].every(Number.isFinite)) throw new TypeError('Fireworks anchor/yaw must be finite.');
   const group = new THREE.Group(); group.name = 'space-fireworks'; group.visible = false;
-  const world = new THREE.Matrix4().compose(anchor, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
-  scene.updateWorldMatrix(true, false); group.matrix.copy(scene.matrixWorld).invert().multiply(world);
-  group.matrix.decompose(group.position, group.quaternion, group.scale); group.matrixAutoUpdate = false; scene.add(group);
+  const world = new THREE.Matrix4();
+  function place(nextAnchor, nextYaw, tilt = 0) {
+    // tilt leans the burst plane back so a show high in the sky still faces the viewer.
+    world.compose(nextAnchor, new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, nextYaw, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
+    scene.updateWorldMatrix(true, false); group.matrix.copy(scene.matrixWorld).invert().multiply(world);
+    group.matrix.decompose(group.position, group.quaternion, group.scale); group.updateMatrixWorld(true);
+  }
+  group.matrixAutoUpdate = false; place(anchor, yaw); scene.add(group);
   group.userData.noWire = true;
   group.userData.fireworks = Object.freeze({ duration: SPACE_FIREWORKS_DURATION, particleCount: COUNT, score: SPACE_FIREWORKS_SCORE });
   const query = reducedMotion === undefined ? globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
@@ -233,6 +273,10 @@ export function createSpaceFireworks({ scene, anchor, yaw = 0, reducedMotion } =
     get finished() { return cursor >= SPACE_FIREWORKS_DURATION; },
     get progress() { return cursor / SPACE_FIREWORKS_DURATION; },
     get elapsed() { return cursor; },
+    setPlacement(nextAnchor, nextYaw = 0, tilt = 0) {
+      if (disposed || !nextAnchor?.isVector3 || ![nextAnchor.x, nextAnchor.y, nextAnchor.z, nextYaw, tilt].every(Number.isFinite)) return false;
+      place(nextAnchor, nextYaw, tilt); return true;
+    },
     enter({ elapsed = 0, seed: nextSeed = seed } = {}) {
       if (disposed) return false;
       const normalized = seedValue(nextSeed);

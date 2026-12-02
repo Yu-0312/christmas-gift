@@ -83,6 +83,56 @@ test('world-space anchor and facing are correct even under a transformed parent'
   } finally { show.dispose(); }
 });
 
+test('moving a running show to another seat preserves time and the full world transform',()=>{
+  const scene=new THREE.Group();scene.position.set(-4,3,9);scene.rotation.set(.23,-.7,.18);scene.scale.set(.8,1.6,1.1);
+  const show=create({scene});
+  try{
+    show.enter({elapsed:17.25,seed:'seated-pair'});
+    const data=digest(show.group.children[0].geometry);
+    for(const [x,y,z,yaw,tilt]of[[68,34,-30,-1.08,.36],[47,57,-26,-1,.70]]){
+      const anchor=new THREE.Vector3(x,y,z),before=anchor.clone();
+      assert.equal(show.setPlacement(anchor,yaw,tilt),true);scene.updateMatrixWorld(true);
+      const expected=new THREE.Matrix4().compose(anchor,new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt,yaw,0,'YXZ')),new THREE.Vector3(1,1,1));
+      show.group.matrixWorld.elements.forEach((value,i)=>near(value,expected.elements[i]));
+      assert.deepEqual(anchor,before);near(show.elapsed,17.25);assert.equal(show.active,true);
+      assert.equal(digest(show.group.children[0].geometry),data,'placement does not regenerate the shared score');
+    }
+    const matrix=show.group.matrix.clone();
+    assert.equal(show.setPlacement(new THREE.Vector3(NaN,2,3)),false);
+    assert.equal(show.setPlacement(new THREE.Vector3(),0,Infinity),false);
+    assert.deepEqual(show.group.matrix,matrix);
+    show.dispose();assert.equal(show.setPlacement(new THREE.Vector3()),false);
+  }finally{show.dispose();}
+});
+
+test('each aerial burst has a rocket that climbs to its own centre before the burst',()=>{
+  const show=create();
+  try{
+    const attributes=show.group.children[0].geometry.attributes;
+    let index=0,rockets=0;
+    for(const event of SPACE_FIREWORKS_SCORE){
+      if(event.kind!=='fan'){
+        const birth=attributes.aTiming.getX(index),flight=event.start-birth,drag=attributes.aTiming.getZ(index);
+        const start=new THREE.Vector3().fromBufferAttribute(attributes.position,index);
+        const velocity=new THREE.Vector3().fromBufferAttribute(attributes.aVelocity,index);
+        const arrival=start.clone().addScaledVector(velocity,(1-Math.exp(-drag*flight))/drag);
+        arrival.y+=.5*attributes.aTiming.getW(index)*flight*flight;
+        assert.ok(flight>.85&&flight<.95);assert.ok(start.y<event.origin[1]-19);
+        assert.ok(arrival.distanceTo(new THREE.Vector3(...event.origin))<.15,'rocket reaches its own burst, including gravity');
+        for(let trail=0;trail<14;trail++)assert.ok(attributes.aTiming.getX(index+trail)<event.start);
+        index+=14;rockets++;
+      }
+      for(let particle=0;particle<event.count;particle++){
+        assert.ok(attributes.aTiming.getX(index+particle)>=event.start-1e-5);
+        near(attributes.position.getX(index+particle),event.origin[0]);
+      }
+      index+=event.count;
+    }
+    assert.equal(index,attributes.position.count);
+    assert.equal(rockets,SPACE_FIREWORKS_SCORE.filter(event=>event.kind!=='fan').length);
+  }finally{show.dispose();}
+});
+
 test('large gaps of at least 30 seconds seek analytically, complete once at 44 and never loop', () => {
   const a = create(), b = create();
   try {

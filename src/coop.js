@@ -21,6 +21,9 @@ export function applyCoopCanVisual(rosePlanet, world) {
 }
 
 export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx }) {
+  const lastShadowPos = new THREE.Vector3(1e9, 0, 0), lastShadowQ = new THREE.Quaternion();
+  let lastShadowSeated = null, lastShadowWave = false;
+  let pairRequested = false, pairCycle = 0;
   let ui, snapshot = null, remote = null, remoteId = null, remoteStyle = null, waveUntil = 0, applying = false, lastZone = null;
   let previousLocal = null, previousSample = 0, lastShadowTime = -Infinity;
   let coopMode = null;
@@ -55,8 +58,18 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
     client,
     canStart:()=>!!app.started&&!!app.seated&&!!player.seat&&!app.transition&&!app.atRose&&!state.outside&&player.level===1,
     onWaiting:()=>fx.toast('正在重新連線；留在座位上，連上後會開始煙火。'),
-    onDenied:()=>fx.toast('煙火還沒開始。請起身，再坐到椅子上。'),
+    onDenied:ack=>fx.toast(ack.error==='waiting_partner'?'等對方也坐下來，煙火就會一起開始。':'煙火還沒開始。請起身，再坐到椅子上。'),
   });
+  function cancelPair() { pairRequested=false; pairCycle++; fireworksIntent.cancel(); }
+  function requestPair() {
+    const cycle=pairCycle; pairRequested=true;
+    return fireworksIntent.request().then(ack=>{
+      // A stale peer snapshot can race their standing up. The next fresh
+      // paired snapshot may retry, without forcing either visitor to reseat.
+      if(cycle===pairCycle&&!ack.ok&&['waiting_partner','request_failed','disconnected'].includes(ack.error))pairRequested=false;
+      return ack;
+    });
+  }
   async function command(type,fields={}){
     const ack=await client.command(type,fields);
     if(!ack.ok){
@@ -67,7 +80,7 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
   }
   function cleanupRemote(){
     syncCoopMode();
-    fireworksIntent.cancel();
+    cancelPair();
     app.clearCoopFireworks?.();
     if(remote){scene.remove(remote);disposeCoopAvatar(remote);remote=null;remoteId=null;state.shadowDirty=true;}
     // Return any remote-held toy to its last known cabin position when leaving.
@@ -113,10 +126,22 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
       app.applyCoopQuest?.(world.quest);
       applyCoopCanVisual(rosePlanet, world);
       app.syncCoopFireworks?.(world.fireworks ?? null, data.serverNow);
+      // The shared show starts only once both visitors have sat down. Whoever
+      // sits second (or notices the other has) sends the one request.
+      {
+        const other=data.players.find(p=>p.id!==data.selfId&&!p.left);
+        const otherSeated=!!other?.pose?.active&&other.pose.zone==='roof'&&!!other.pose.seated;
+        const live=!!world.fireworks&&data.serverNow<world.fireworks.startAt+(world.fireworks.duration??44)*1000;
+        if(!app.seated)pairRequested=false;
+        // Observing the partner's show consumes this sitting cycle too. Without
+        // this latch the observer starts another show at the 44-second boundary.
+        else if(live&&player.seat&&!app.transition)pairRequested=true;
+        else if(otherSeated&&!live&&!pairRequested&&player.seat&&!app.transition)requestPair();
+      }
       const peer=data.players.find(p=>p.id!==data.selfId);
       if(peer&&(!remote||peer.id!==remoteId||peer.style!==remoteStyle)){
         if(remote){scene.remove(remote);disposeCoopAvatar(remote);}
-        remote=createCoopAvatar(peer.style);remoteId=peer.id;remoteStyle=peer.style;scene.add(remote);lastZone=null;
+        remote=createCoopAvatar(peer.style);remoteId=peer.id;remoteStyle=peer.style;scene.add(remote);lastZone=null;lastShadowPos.set(1e9,0,0);state.shadowDirty=true;
       }
       if(!peer&&remote)remote.visible=false;
       ui?.update(data);
@@ -136,8 +161,9 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
   const api={
     get active(){return client.active;},get applying(){return applying;},client,
     open(gift){return command('open',{gift:gift.i});},
-    fireworks(){return fireworksIntent.request();},
-    cancelFireworks(){fireworksIntent.cancel();},
+    fireworks(){return requestPair();},
+    peerSeated(){const other=snapshot?.players.find(p=>p.id!==client.session?.selfId&&!p.left);return !!other?.pose?.active&&other.pose.zone==='roof'&&!!other.pose.seated;},
+    cancelFireworks(){cancelPair();},
     seatOccupant(id){
       if(!client.session)return null;
       return snapshot?.players.find(person=>{
@@ -176,9 +202,12 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
         const toy=gifts[i].toy;offset.set(0,1.14,.47).applyQuaternion(remote.quaternion).add(remote.position);
         toy.wrapper.position.copy(offset);toy.wrapper.quaternion.copy(remote.quaternion).multiply(yaw.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,Math.PI));toy.wrapper.scale.setScalar(.82);
       }
-      // The scene has many shadow casters; update the walking doll shadow at
-      // 10 Hz instead of forcing the entire cabin shadow map every frame.
-      if(time-lastShadowTime>=.1){state.shadowDirty=true;lastShadowTime=time;}
+      // The scene has many shadow casters. Refresh at most every .12 seconds
+      // while the doll moves, turns, sits or waves; an idle pose can reuse it.
+      const changed=remote.position.distanceToSquared(lastShadowPos)>.0009||remote.quaternion.angleTo(lastShadowQ)>.025||pose.seated!==lastShadowSeated||pose.wave!==lastShadowWave;
+      if(time-lastShadowTime>=.12&&(changed||pose.speed>.05||pose.wave)){
+        state.shadowDirty=true;lastShadowTime=time;lastShadowPos.copy(remote.position);lastShadowQ.copy(remote.quaternion);lastShadowSeated=pose.seated;lastShadowWave=pose.wave;
+      }
     },
   };
   app.coop=api;

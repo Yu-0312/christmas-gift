@@ -46,8 +46,9 @@ function server() {
 }
 
 test('every garden and terrace seat accepts canonical feet and can start the shared fireworks', async () => {
-  const h = server(), self = await h.create();
+  const h = server(), self = await h.create(), peer = await h.join(self);
   for (const [i, seat] of ROOFTOP_SEATS.entries()) {
+    await h.tick(peer, seated(ROOFTOP_SEATS[(i + 2) % ROOFTOP_SEATS.length]));
     const pose = seated(seat); pose.position[0] += .05;
     const response = await h.tick(self, pose, [fireworks(i + 1)]);
     assert.equal(response.status, 200); assert.equal(response.body.acks[0].ok, true);
@@ -85,7 +86,7 @@ test('two simultaneous claims of the same chair are resolved inside CAS, with on
   for (const response of responses) assert.equal(response.status, 200, 'a seat conflict must not become a reconnect loop');
   const accepted = responses.find(response => response.body.selfId === winner.id);
   const denied = responses.find(response => response.body.selfId === loser.id);
-  assert.equal(accepted.body.acks[0].ok, true); assert.equal(accepted.body.seatConflict, undefined);
+  assert.equal(accepted.body.acks[0].error, 'waiting_partner'); assert.equal(accepted.body.seatConflict, undefined);
   assert.deepEqual(denied.body.seatConflict, { seatId: seat.id, occupiedBy: winner.id });
   assert.equal(denied.body.acks[0].error, 'not_seated'); assert.equal(loser.pose.zone, 'roof');
   assert.equal(loser.pose.seated, false); assert.equal(loser.pose.seatId, null);
@@ -94,14 +95,17 @@ test('two simultaneous claims of the same chair are resolved inside CAS, with on
   const next = await h.tick(identity, seated(ROOFTOP_SEATS[3]), [fireworks(2)]);
   assert.equal(next.status, 200); assert.equal(next.body.acks[0].ok, true);
   assert.equal(next.body.seatConflict, undefined);
-  assert.deepEqual(next.body.world.fireworks, accepted.body.world.fireworks, 'taking the other chair joins the existing show');
+  assert.equal(accepted.body.world.fireworks, null); assert.ok(next.body.world.fireworks, 'taking the other chair starts the first paired show');
 });
 
 test('two different chairs can be claimed concurrently while fireworks remain one shared event', async () => {
   const h = server(), a = await h.create(), b = await h.join(a); h.store.arm();
   const results = await Promise.all([h.tick(a, seated(ROOFTOP_SEATS[2]), [fireworks(1)]), h.tick(b, seated(ROOFTOP_SEATS[3]), [fireworks(1)])]);
-  for (const result of results) { assert.equal(result.status, 200); assert.equal(result.body.acks[0].ok, true); }
-  assert.deepEqual(results[0].body.world.fireworks, results[1].body.world.fireworks);
+  for (const result of results) assert.equal(result.status, 200);
+  assert.equal(results.filter(result => result.body.acks[0].error === 'waiting_partner').length, 1);
+  assert.equal(results.filter(result => result.body.acks[0].ok).length, 1);
+  const retry = await h.tick(a, seated(ROOFTOP_SEATS[2]), [fireworks(2)]);
+  assert.deepEqual(retry.body.world.fireworks, results.find(result => result.body.acks[0].ok).body.world.fireworks);
   const room = await h.store.read(a.roomId);
   assert.deepEqual(room.players.map(player => player.pose.seatId), ['terrace-left', 'terrace-right']);
 });
@@ -132,7 +136,7 @@ test('legacy seated poses remain valid and reserve their nearby chair against ne
   const h = server(), a = await h.create(), b = await h.join(a), seat = ROOFTOP_SEATS[1];
   const legacy = seated(seat); delete legacy.seatId;
   const original = await h.tick(a, legacy, [fireworks(1)]);
-  assert.equal(original.status, 200); assert.equal(original.body.acks[0].ok, true);
+  assert.equal(original.status, 200); assert.equal(original.body.acks[0].error, 'waiting_partner');
   assert.deepEqual(original.body.players.find(player => player.id === a.selfId).pose, legacy);
   const denied = await h.tick(b, seated(seat)); assert.equal(denied.body.seatConflict?.occupiedBy, a.selfId);
   const other = await h.tick(b, seated(ROOFTOP_SEATS[0]), [fireworks(1)]);
@@ -230,4 +234,51 @@ test('co-op mode follows the local session through join, reconnect, peer departu
   assert.deepEqual(f.modes, [false, true, false, true]);
   h.advance(ROOM_TTL); await f.coop.client.tick();
   assert.equal(f.coop.active, false); assert.deepEqual(f.modes, [false, true, false, true, false]);
+});
+
+test('a client observing its partner-started show never automatically replays it at the end', async t => {
+  const h = server(), owner = await h.create(), f = adapter(t, h);
+  await f.coop.client.connect({ roomId: owner.roomId, name: '依依', style: 'girl' });
+  f.sit(ROOFTOP_SEATS[3]); await f.coop.client.tick();
+  assert.equal(f.coop.client.pending.length, 0, 'one seated visitor waits');
+  const start = await h.tick(owner, seated(ROOFTOP_SEATS[2]), [fireworks(1)]);
+  assert.equal(start.body.acks[0].ok, true);
+  await f.coop.client.tick();
+  assert.equal(f.coop.client.pending.length, 0, 'the observer only joins the current show');
+  h.advance(44_001);
+  await h.tick(owner, seated(ROOFTOP_SEATS[2])); await f.coop.client.tick();
+  assert.equal(f.coop.client.pending.length, 0, 'finishing the current show does not enqueue a replay');
+  assert.deepEqual(f.coop.client.snapshot.world.fireworks, start.body.world.fireworks);
+});
+
+test('a stale paired snapshot may be denied, then automatically retries once the partner actually sits again', async t => {
+  const h = server(), owner = await h.create();
+  await h.tick(owner, seated(ROOFTOP_SEATS[2]));
+  const f = adapter(t, h); await f.coop.client.connect({ roomId: owner.roomId, name: '依依', style: 'girl' });
+  f.sit(ROOFTOP_SEATS[3]); const intent = f.coop.fireworks();
+  await h.tick(owner, standing()); await f.coop.client.tick();
+  assert.equal((await intent).error, 'waiting_partner'); assert.equal(f.app.seated, true);
+  assert.equal(f.coop.client.pending.length, 0);
+  await h.tick(owner, seated(ROOFTOP_SEATS[2])); await f.coop.client.tick();
+  assert.equal(f.coop.client.pending.length, 1, 'fresh paired snapshot queues one retry');
+  await f.coop.client.tick();
+  assert.ok(f.coop.client.snapshot.world.fireworks); assert.equal(f.coop.client.pending.length, 0);
+  await f.coop.client.tick(); assert.equal(f.coop.client.pending.length, 0);
+});
+
+test('remote shadows stay idle at rest but refresh for turning, seated changes and stationary waves', async t => {
+  const h = server(), peer = await h.create(), f = adapter(t, h);
+  await h.tick(peer, standing());
+  await f.coop.client.connect({ roomId: peer.roomId, name: '依依', style: 'girl' });
+  f.coop.update(.2, 1); state.shadowDirty = false;
+  f.coop.update(.2, 1.2); assert.equal(state.shadowDirty, false, 'idle shadows can be reused');
+  await h.tick(peer, { ...standing(), quaternion: [0, 0, 0, 1] }); await f.coop.client.tick();
+  f.coop.update(.2, 1.4); assert.equal(state.shadowDirty, true, 'rotation changes the shadow without changing position');
+  await h.tick(peer, seated(ROOFTOP_SEATS[2])); await f.coop.client.tick();
+  state.shadowDirty = false; f.coop.update(1, 1.6); assert.equal(state.shadowDirty, true);
+  await h.tick(peer, { ...seated(ROOFTOP_SEATS[2]), wave: true }); await f.coop.client.tick();
+  state.shadowDirty = false; f.coop.update(1, 1.8); assert.equal(state.shadowDirty, true);
+  state.shadowDirty = false; f.coop.update(.2, 2); assert.equal(state.shadowDirty, true, 'an ongoing stationary wave continues moving the shadow');
+  await h.tick(peer, seated(ROOFTOP_SEATS[2])); await f.coop.client.tick();
+  state.shadowDirty = false; f.coop.update(.2, 2.2); assert.equal(state.shadowDirty, true, 'the final resting arm pose replaces the waving shadow');
 });

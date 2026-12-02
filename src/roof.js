@@ -350,19 +350,29 @@ export function buildRoof(scene, fx) {
     hit.name = `rooftop-seat-hit-${item.id}`;
     hit.position.set(item.position[0], FY + (outdoor ? .54 : .57), item.position[2]);
     hit.userData.rooftopSeatId = item.id; g.add(hit); item.hit = hit;
-    item.available = item.id !== 'garden-left';
+    item.available = item.id !== 'garden-left' && item.id !== 'terrace-left';
     const label = () => tr(outdoor ? '坐下 · 看露台的星空' : '坐下 · 並肩看星星');
     makeInteractive(hit, null, () => {
-      if (!item.available || (item.id === 'garden-left' && !coopMode)) return;
+      if (!item.available || ((item.id === 'garden-left' || item.id === 'terrace-left') && !coopMode)) return;
       globalThis.window?.__app?.sitBeside(item);
     }, { priority: 2, labelFn: label });
   }
   makeInteractive(boy.hit, '点击 · 坐到他身边', () => { if (!coopMode) globalThis.window?.__app?.sitBeside(seat); }, { priority: 2 });
+  // In solo play the same companion is already waiting on the terrace too, in
+  // the left chair, so either pair of seats has someone to watch the sky with.
+  const terraceBoy = buildBoy(), terraceLeft = seats.find(item => item.id === 'terrace-left'), terraceRight = seats.find(item => item.id === 'terrace-right');
+  const benchOffset = boy.root.position.clone().sub(new THREE.Vector3(...seats.find(item => item.id === 'garden-left').position));
+  // Keep this seated model's sole plane on the deck; its pelvis settles into
+  // the cushion instead of hovering five centimetres above the floor.
+  terraceBoy.root.position.set(terraceLeft.position[0] + benchOffset.x, FY + .48, terraceLeft.position[2] + benchOffset.z - .02);
+  terraceBoy.root.rotation.y = Math.PI; terraceBoy.root.name = 'terrace-companion';
+  g.add(terraceBoy.root);
+  makeInteractive(terraceBoy.hit, '点击 · 坐到他身边', () => { if (!coopMode) globalThis.window?.__app?.sitBeside(terraceRight); }, { priority: 2 });
   function setCoopMode(active) {
     coopMode = !!active;
     boy.root.visible = boy.hit.visible = !coopMode;
-    const left = seats.find(item => item.id === 'garden-left');
-    left.available = left.hit.visible = coopMode;
+    terraceBoy.root.visible = terraceBoy.hit.visible = !coopMode;
+    for (const id of ['garden-left', 'terrace-left']) { const left = seats.find(item => item.id === id); left.available = left.hit.visible = coopMode; }
   }
   setCoopMode(false);
 
@@ -386,9 +396,10 @@ export function buildRoof(scene, fx) {
 
   return {
     group: g,
-    boy, seat, seats, terrace, setCoopMode,
+    boy, terraceBoy, seat, seats, terrace, setCoopMode,
     update(t, dt, viewer) {
       if (boy.root.visible) boy.update(t, dt, viewer);
+      if (terraceBoy.root.visible) terraceBoy.update(t, dt, viewer);
       wob.v += (-30 * wob.x - 2.5 * wob.v) * dt; wob.x += wob.v * dt;
       tree.rotation.z = wob.x * 0.06; tree.rotation.x = wob.x * 0.03;
       star.rotation.y += dt * 0.4;

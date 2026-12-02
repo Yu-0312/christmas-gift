@@ -58,15 +58,34 @@ test('real rooftop scene exposes an open doorway and four reachable, mode-aware 
 
   await t.test('both solo and co-op modes hide unavailable targets as well as guarding callbacks',()=>{
     const left=roof.seats.find(seat=>seat.id==='garden-left');
+    const terraceLeft=roof.seats.find(seat=>seat.id==='terrace-left');
     assert.equal(roof.boy.root.visible,true);assert.equal(left.hit.visible,false);
+    assert.equal(roof.terraceBoy.root.visible,true);assert.equal(terraceLeft.hit.visible,false);
     left.hit.userData.interact.onClick();assert.deepEqual(chosen,[]);
+    terraceLeft.hit.userData.interact.onClick();assert.deepEqual(chosen,[]);
     roof.boy.hit.userData.interact.onClick();assert.deepEqual(chosen,['garden-right']);chosen.length=0;
+    roof.terraceBoy.hit.userData.interact.onClick();assert.deepEqual(chosen,['terrace-right']);chosen.length=0;
     roof.setCoopMode(true);assert.equal(roof.boy.root.visible,false);assert.equal(roof.boy.hit.visible,false);
+    assert.equal(roof.terraceBoy.root.visible,false);assert.equal(roof.terraceBoy.hit.visible,false);
     roof.boy.hit.userData.interact.onClick();assert.deepEqual(chosen,[],'hidden NPC callback is inert');
+    roof.terraceBoy.hit.userData.interact.onClick();assert.deepEqual(chosen,[],'hidden terrace NPC callback is inert');
     for(const seat of roof.seats){assert.equal(seat.hit.visible,true);seat.hit.userData.interact.onClick();}
     assert.deepEqual(chosen,ROOFTOP_SEATS.map(seat=>seat.id));chosen.length=0;
     roof.setCoopMode(false);left.hit.userData.interact.onClick();assert.deepEqual(chosen,[]);
     assert.equal(left.hit.visible,false);assert.equal(roof.boy.root.visible,true);
+    assert.equal(terraceLeft.hit.visible,false);assert.equal(roof.terraceBoy.root.visible,true);
+  });
+
+  await t.test('the solo terrace companion rests on the chair with both soles at deck height',()=>{
+    roof.terraceBoy.root.updateWorldMatrix(true,true);
+    const bounds=new THREE.Box3();
+    roof.terraceBoy.root.traverse(object=>{
+      if(!object.isMesh||object.material?.visible===false)return;
+      object.geometry.computeBoundingBox();
+      bounds.union(object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld));
+    });
+    assert.ok(Math.abs(bounds.min.y-DOME.floorY)<.006,'the rendered shoes must not float above or sink into the deck');
+    assert.ok(Math.abs(roof.terraceBoy.root.position.x-9)<.01,'the companion remains centred on the left cushion');
   });
 
   await t.test('walk from ROOF.spawn through the arch to each terrace chair and back, using real Player.collide',()=>{

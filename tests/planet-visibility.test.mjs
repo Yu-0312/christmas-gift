@@ -164,3 +164,29 @@ test('the carried can stays out of the world until watering, then disappears aft
   assert.equal(planet.questTargets.can.visible, true);
   assert.deepEqual(can.parent.position, home);
 });
+
+test('the opened cloche rests beside the rose without burying its rim and closes along the same path',()=>{
+  const cloche=planet.rose.getObjectByName('rose-cloche'),rim=planet.rose.getObjectByName('rose-cloche-rim');
+  assert.ok(cloche&&rim);planet.setOpen(false);for(let i=0;i<600;i++)planet.update(i/60,1/60);
+  assert.ok(cloche.position.length()<1e-6);assert.ok(cloche.quaternion.angleTo(new THREE.Quaternion())<1e-6);
+  planet.setOpen(true);let highest=0;
+  for(let i=0;i<600;i++){
+    planet.update(i/60,1/60);highest=Math.max(highest,cloche.position.y);
+    assert.ok(cloche.position.toArray().every(Number.isFinite));
+    assert.ok(cloche.quaternion.toArray().every(Number.isFinite));
+  }
+  assert.ok(highest>1.2,'the bell lifts clear of the bloom before landing');
+  assert.ok(cloche.position.x<-1,'the resting bell is beside the rose');
+  scene.updateMatrixWorld(true);
+  const transform=new THREE.Matrix4().copy(planet.root.matrixWorld).invert().multiply(rim.matrixWorld),point=new THREE.Vector3();
+  let minGap=Infinity;
+  const positions=rim.geometry.attributes.position;
+  for(let i=0;i<positions.count;i++){
+    point.fromBufferAttribute(positions,i).applyMatrix4(transform);
+    const gap=point.y-planet.navigation.topY(point.x,point.z);
+    assert.ok(gap>=-1e-5,'no side of the rendered brass rim may enter the lawn');minGap=Math.min(minGap,gap);
+  }
+  assert.ok(minGap<.008,'the resting rim must stay close to the lawn');
+  planet.setOpen(false);for(let i=0;i<600;i++)planet.update(i/60,1/60);
+  assert.ok(cloche.position.length()<1e-6);assert.ok(cloche.quaternion.angleTo(new THREE.Quaternion())<1e-6);
+});

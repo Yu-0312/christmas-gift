@@ -13,7 +13,8 @@ const extract = name => {
   const source = main.match(new RegExp(`app\\.${name} = [\\s\\S]*?\\n  \\};`))?.[0];
   assert.ok(source, `main provides ${name}`); return source;
 };
-const source = `${extract('sitBeside')}\n${extract('standUp')}\nlet roofCoopMode = false;\n${extract('setCoopMode')}`;
+const views = main.slice(main.indexOf('const WATCH_VIEWS ='), main.indexOf('const rooftopShow ='));
+const source = `${views}\n${extract('sitBeside')}\n${extract('standUp')}\nlet roofCoopMode = false;\n${extract('setCoopMode')}`;
 
 function fixture(t, { active = false } = {}) {
   const previous = new Map(['window', 'document'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -26,7 +27,7 @@ function fixture(t, { active = false } = {}) {
   const camera = new THREE.PerspectiveCamera(62, 16 / 9, .05, 9000), player = new Player(camera, dom);
   player.level = 1; player.floorY = 7.66;
   const seats = ROOFTOP_SEATS.map(seat => ({ ...seat, pos: new THREE.Vector3(...seat.position).add(new THREE.Vector3(0, seat.eyeHeight, 0)) }));
-  const calls = [], messages = [], anchors = [], modes = [];
+  const calls = [], messages = [], anchors = [], modes = [], placements = [];
   let occupied = null;
   const state = { outside: false, shadowDirty: false }, app = { started: true, atRose: false, seated: false, seatId: null, transition: null };
   const roof = { seats, boy: { attention: 0 }, setCoopMode: value => modes.push(value) };
@@ -39,6 +40,7 @@ function fixture(t, { active = false } = {}) {
     THREE, app, player, roof, state, camera, fx: { toast: text => messages.push(text) },
     finaleMusic: { preload: () => { calls.push(['preload']); return Promise.resolve(null); } },
     foreverMoment: { setAnchor: (position, yaw) => anchors.push({ position: position.clone(), yaw }) },
+    spaceFireworks: { setPlacement: (position, yaw, tilt) => placements.push({ position: position.clone(), yaw, tilt }) },
     fireworksYaw: 0, sfxSoft: noop, easeInOut,
     rooftopClock: { advance: () => calls.push(['advance']), startLocal: () => calls.push(['local']) },
     rooftopShow: { watch: () => calls.push(['watch']), unwatch: () => calls.push(['unwatch']) },
@@ -59,32 +61,49 @@ function fixture(t, { active = false } = {}) {
     colliders.splice(0, colliders.length, ...oldColliders);
     for (const [key, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; }
   });
-  return { app, player, camera, roof, state, calls, messages, anchors, modes, approach, finish,
+  return { app, player, camera, roof, state, calls, messages, anchors, modes, placements, approach, finish,
     occupy: id => { occupied = id; } };
 }
 
 test('each outdoor seat uses its canonical camera endpoint and local constellation anchor', t => {
   const f = fixture(t);
-  for (const seat of f.roof.seats.filter(item => item.kind === 'terrace')) {
+  // Solo: a companion already sits in the left chair; the right chair is the player's.
+  const companion = f.roof.seats.find(item => item.id === 'terrace-left');
+  f.approach(companion); assert.equal(f.app.sitBeside(companion), false);
+  for (const seat of f.roof.seats.filter(item => item.id === 'terrace-right')) {
     f.approach(seat);
     const before = f.calls.length;
     assert.equal(f.app.sitBeside({ id: seat.id, pos: new THREE.Vector3(999, 999, 999) }), true);
     assert.equal(f.app.seatId, seat.id); assert.equal(f.app.transition.kind, 'seat');
     assert.deepEqual(f.calls.slice(before).map(([kind]) => kind), ['preload'], 'the walk-to-seat transition cannot start the show early');
-    assert.ok(f.anchors.at(-1).position.distanceTo(seat.pos.clone().add(new THREE.Vector3(.12, .24, -1.55))) < 1e-10);
-    assert.equal(f.anchors.at(-1).yaw, 0); assert.equal(f.roof.boy.attention, 0);
+    const view = f.app.watchView(seat);
+    assert.ok(f.anchors.at(-1).position.distanceTo(view.greeting) < 1e-10);
+    assert.equal(f.anchors.at(-1).yaw, view.yaw); assert.equal(f.roof.boy.attention, 0);
+    const placement = f.placements.at(-1), offset = placement.position.clone().sub(seat.pos);
+    assert.ok(Math.abs(offset.length() - 72) < 1e-10);
+    assert.ok(offset.y > 24 && offset.x > 50, 'terrace fireworks occupy the clear elevated eastern sky');
+    assert.equal(placement.yaw, view.yaw);
     assert.equal(f.finish(), true);
     assert.ok(f.camera.position.distanceTo(seat.pos) < 1e-10);
     const direction = new THREE.Vector3(); f.camera.getWorldDirection(direction);
-    assert.ok(direction.distanceTo(new THREE.Vector3(0, Math.sin(.32), -Math.cos(.32))) < 1e-10);
+    assert.ok(direction.distanceTo(view.greeting.clone().sub(seat.pos).normalize()) < 1e-10);
     assert.ok(f.player.seat.distanceTo(seat.pos) < 1e-10);
     assert.deepEqual(f.calls.slice(before).map(([kind]) => kind), ['preload', 'advance', 'watch', 'local']);
     f.app.standUp(); assert.equal(f.app.seatId, null); assert.equal(f.player.seat, null);
   }
 });
 
+test('the first room visitor waits in the seat until the companion is also seated', t => {
+  const f = fixture(t, { active: true }), seat = f.roof.seats.find(item => item.id === 'terrace-right');
+  f.app.coop.peerSeated = () => false;
+  f.approach(seat); assert.equal(f.app.sitBeside(seat), true); f.finish();
+  assert.ok(f.player.seat.equals(seat.pos));
+  assert.equal(f.calls.filter(([kind]) => kind === 'fireworks' || kind === 'local').length, 0);
+  assert.match(f.messages.at(-1), /等對方也坐下來/);
+});
+
 test('seating rejects invalid locations, foreign seats and occupied seats before touching presentation', t => {
-  const f = fixture(t), seat = f.roof.seats.find(item => item.id === 'terrace-left');
+  const f = fixture(t), seat = f.roof.seats.find(item => item.id === 'terrace-right');
   const cases = [
     { setup: () => { f.player.level = 0; }, restore: () => { f.player.level = 1; } },
     { setup: () => { f.app.started = false; }, restore: () => { f.app.started = true; } },
@@ -101,7 +120,7 @@ test('seating rejects invalid locations, foreign seats and occupied seats before
     check.restore();
   }
   f.approach(seat);
-  for (const invalid of [null, {}, { id: 'unknown', pos: seat.pos }, { id: 'terrace-left-duplicate', pos: seat.pos }]) {
+  for (const invalid of [null, {}, { id: 'unknown', pos: seat.pos }, { id: 'terrace-right-duplicate', pos: seat.pos }]) {
     assert.equal(f.app.sitBeside(invalid), false);
   }
   assert.equal(f.anchors.length, 0);

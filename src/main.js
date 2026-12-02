@@ -332,7 +332,7 @@ async function init() {
   app.toggleOutside = (opts = {}) => {
     if (app.transition) return;
     walker.leave(); player.keys.clear(); closeDialogue(); setJournal(false);
-    app.atRose = false; roseMsg.classList.remove('show'); roseMsg.setAttribute('aria-hidden', 'true');
+    app.atRose = false; app.endRoseEgg?.(true);
     if (app.seated) app.standUp();
     if (app.held) app.putDown();
     unlockAudio();
@@ -393,7 +393,7 @@ async function init() {
   app.flyToRoof = () => {
     if (app.transition || !state.outside) return;
     walker.leave(); player.keys.clear(); closeDialogue(); setJournal(false);
-    app.atRose = false; roseMsg.classList.remove('show'); roseMsg.setAttribute('aria-hidden', 'true');
+    app.atRose = false; app.endRoseEgg?.(true);
     sfxWhoosh(3.2);
     const start = camera.position.clone();
     const land = new THREE.Vector3(DOME.x + DOME.len / 2 + 2.6, DOME.floorY + 1.66, DOME.z);
@@ -468,9 +468,12 @@ async function init() {
   app.getQuestState = () => ({ ...questState });
   app.applyCoopQuest = next => {
     if(next.stage===questState.stage)return;
+    const finishedNow=next.complete&&questState.stage==='water-rose';
     const reset=next.stage==='meet-fox';questState={...next};
-    if(reset){rosePlanet.resetQuest?.();rosePlanet.setOpen?.(false);roseMsg.classList.remove('show','out');roseMsg.setAttribute('aria-hidden','true');}
+    if(reset){app.endRoseEgg?.(true);rosePlanet.resetQuest?.();}
     renderQuest();
+    // In a shared room the partner on the island sees the reveal as well.
+    if(finishedNow&&app.atRose&&!app.transition)app.roseEgg();
   };
   app.coopQuestFeedback = target => showDialogue(target==='fox'?'狐狸':'旅途中的發現',questFeedback(questState,target));
   app.finishCoopQuest = (target,before) => {
@@ -485,7 +488,7 @@ async function init() {
     if(app.coop?.active){app.coop.resetQuest();return true;}
     questState = reduceQuest(questState, { type: 'reset' });
     rosePlanet.resetQuest?.(); rosePlanet.setOpen?.(false);
-    roseMsg.classList.remove('show', 'out'); roseMsg.setAttribute('aria-hidden', 'true');
+    app.endRoseEgg?.(true);
     renderQuest(); sfxSoft(); setJournal(false);
     fx.toast('新的旅程，從妳腳下繼續。');
     return true;
@@ -525,7 +528,7 @@ async function init() {
   app.atRose = false;
   app.flyToRose = () => {
     if (app.transition || app.levelBusy || app.atRose) return;
-    roseMsg.classList.remove('show', 'out'); roseMsg.setAttribute('aria-hidden', 'true');
+    app.endRoseEgg?.(true);
     closeDialogue(); setJournal(false);
     if (!state.outside) {
       app.toggleOutside();
@@ -554,13 +557,26 @@ async function init() {
       },
     };
   };
+  // The reveal is a moment, not a state: after the words have been written,
+  // the message fades, the bell is set back over the rose and the glow ends.
+  let roseEggTimers = [];
+  const clearRoseEgg = () => { roseEggTimers.forEach(clearTimeout); roseEggTimers = []; };
+  app.endRoseEgg = (immediate = false) => {
+    clearRoseEgg();
+    const close = () => { roseMsg.classList.remove('show', 'out'); roseMsg.setAttribute('aria-hidden', 'true'); rosePlanet.setOpen?.(false); };
+    if (immediate) { close(); return; }
+    roseMsg.classList.add('out');
+    roseEggTimers.push(setTimeout(close, 950));
+  };
   app.roseEgg = () => {
     if (!questState.complete || !app.atRose || app.transition) return false;
+    clearRoseEgg();
+    roseEggTimers.push(setTimeout(() => app.endRoseEgg(), 11000));
     const wasOpen = rosePlanet.isOpen();
     if (rosePlanet.setOpen) rosePlanet.setOpen(true);
     else if (!wasOpen) rosePlanet.toggle();
     if (!wasOpen) {
-      sfxChimeArp(659, 0.07); setTimeout(() => sfxChimeArp(880, 0.05), 380);
+      sfxChimeArp(659, 0.07); roseEggTimers.push(setTimeout(() => sfxChimeArp(880, 0.05), 380));
       const p = rosePlanet.worldTop().addScaledVector(rosePlanet.upDir, 1.5 * (rosePlanet.scale || 1));
       fx.sparkles(p, 18, 2.2 * (rosePlanet.scale || 1)); fx.hearts(p, 12, { stagger: 1.0 });
     }
@@ -621,6 +637,22 @@ async function init() {
     anchor: roof.seat.pos.clone().add(new THREE.Vector3(0, 26, -80)),
     yaw: fireworksYaw,
   });
+  // Each seat watches its own clear patch of sky: Earth and the little planet
+  // stay out of frame, and the terrace view clears the deck railing. The show
+  // and the greeting are re-anchored in front of whoever sits down.
+  const WATCH_VIEWS = {
+    garden: { yaw: -1.0, pitch: .66, elevation: .70, distance: 72 },
+    terrace: { yaw: -1.08, pitch: .30, elevation: .36, distance: 72 },
+  };
+  const watchLook = (v, el, d) => new THREE.Vector3(-Math.sin(v.yaw) * Math.cos(el), Math.sin(el), -Math.cos(v.yaw) * Math.cos(el)).multiplyScalar(d);
+  app.watchView = seat => {
+    const v = WATCH_VIEWS[seat.kind] ?? WATCH_VIEWS.garden;
+    return { yaw: v.yaw, pitch: v.pitch, greeting: seat.pos.clone().add(watchLook(v, v.pitch, 1.6)) };
+  };
+  app.placeShowFor = seat => {
+    const v = WATCH_VIEWS[seat.kind] ?? WATCH_VIEWS.garden;
+    spaceFireworks.setPlacement?.(seat.pos.clone().add(watchLook(v, v.elevation, v.distance)), v.yaw, v.elevation);
+  };
   const rooftopShow = createRooftopShow({
     fireworks: spaceFireworks,
     soundtrack: finaleMusic,
@@ -639,6 +671,7 @@ async function init() {
     onFinish() { sfxChimeArp(784, 0.025); },
   });
   const rooftopClock = createRooftopShowClock(rooftopShow);
+  app.rooftopShow = rooftopShow; // inspection hook for the visual checks
   app.syncCoopFireworks = (show, serverNow) => rooftopClock.sync(show, serverNow);
   app.clearCoopFireworks = () => { rooftopShow.exit(); rooftopClock.reset(); };
   app.seated = false;
@@ -646,7 +679,8 @@ async function init() {
   app.sitBeside = (requestedSeat) => {
     if (app.seated || app.transition || !app.started || player.level !== 1 || app.atRose || state.outside) return false;
     const seat = roof.seats.find(item => item.id === requestedSeat?.id);
-    if (!seat || (!app.coop?.active && seat.id === 'garden-left')) return false;
+    // In solo play a companion already sits on the left of each pair.
+    if (!seat || (!app.coop?.active && (seat.id === 'garden-left' || seat.id === 'terrace-left'))) return false;
     if (Math.hypot(player.pos.x - seat.pos.x, player.pos.z - seat.pos.z) > 2.3) {
       fx.toast('走近椅子，再坐下來看看星空。'); return false;
     }
@@ -658,11 +692,13 @@ async function init() {
     app.seatId = seat.id;
     player.vel.set(0, 0, 0);
     app.seatReturn = { pos: player.pos.clone(), yaw: player.yaw, pitch: player.pitch };
-    foreverMoment.setAnchor(seat.pos.clone().add(new THREE.Vector3(.12, .24, -1.55)), fireworksYaw);
+    const view = app.watchView?.(seat) ?? { yaw: fireworksYaw, pitch: .32 }, watchYaw = view.yaw, watchPitch = view.pitch;
+    foreverMoment.setAnchor(view.greeting ?? seat.pos.clone().add(new THREE.Vector3(.12, .24, -1.55)), watchYaw);
+    app.placeShowFor?.(seat);
     const start = camera.position.clone(), q0 = camera.quaternion.clone();
-    const watchPitch = .32;
-    const qEnd = new THREE.Quaternion().setFromEuler(new THREE.Euler(watchPitch, fireworksYaw, 0, 'YXZ'));
+    const qEnd = new THREE.Quaternion().setFromEuler(new THREE.Euler(watchPitch, watchYaw, 0, 'YXZ'));
     roof.boy.attention = !app.coop?.active && seat.kind === 'garden' ? 1 : 0;
+    if (roof.terraceBoy) roof.terraceBoy.attention = !app.coop?.active && seat.kind === 'terrace' ? 1 : 0;
     sfxSoft();
     app.transition = {
       kind: 'seat', t: 0, dur: 1.6, update(u) {
@@ -672,11 +708,12 @@ async function init() {
         camera.quaternion.copy(q0.clone().slerp(qEnd, e));
       },
       done() {
-        player.seat = seat.pos.clone(); player.setLook(fireworksYaw, watchPitch);
+        player.seat = seat.pos.clone(); player.setLook(watchYaw, watchPitch);
         rooftopClock.advance();
         rooftopShow.watch();
-        if (app.coop?.active) app.coop.fireworks();
-        else rooftopClock.startLocal();
+        if (!app.coop?.active) rooftopClock.startLocal();
+        else if (app.coop.peerSeated?.() ?? true) app.coop.fireworks();
+        else fx.toast('等對方也坐下來，煙火就會一起開始。');
       },
     };
     return true;
@@ -685,7 +722,7 @@ async function init() {
     if (!app.seated || (app.transition && app.transition.kind !== 'seat')) return;
     const interrupted = app.transition?.kind === 'seat';
     if (interrupted) app.transition = null;
-    app.seated = false; app.seatId = null; player.seat = null; roof.boy.attention = 0;
+    app.seated = false; app.seatId = null; player.seat = null; roof.boy.attention = 0; if (roof.terraceBoy) roof.terraceBoy.attention = 0;
     app.coop?.cancelFireworks?.();
     rooftopShow.unwatch();
     const back = app.seatReturn;

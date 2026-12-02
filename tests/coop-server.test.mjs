@@ -71,12 +71,13 @@ test('pose validation keeps feet on the correct floor and checks planet-local/wo
   assert.equal((await h.tick(a,planet(2.45,3.9))).status,200);
 });
 
-test('far-away, wrong-zone and inactive visitors cannot open or hold gifts',async()=>{
+test('gifts open from anywhere in the cabin; far holds, wrong zones and inactive visitors are refused',async()=>{
   const h=harness(),a=await h.create();
-  let r=await h.tick(a,cabin(-3.5,3.5),[command(1,'open',{gift:0})]);assert.equal(ack(r).error,'out_of_reach');
-  r=await h.tick(a,{...cabin(1.85,-2.65),zone:'space'},[command(2,'open',{gift:0})]);assert.equal(ack(r).error,'out_of_reach');
-  r=await h.tick(a,{...cabin(1.85,-2.65),active:false},[command(3,'open',{gift:0})]);assert.equal(ack(r).error,'inactive');
-  r=await h.tick(a,cabin(1.85,-2.65),[command(4,'hold',{gift:0})]);assert.equal(ack(r).error,'gift_closed');assert.equal(r.body.world.opened[0],false);
+  let r=await h.tick(a,cabin(-3.5,3.5),[command(1,'open',{gift:1})]);assert.equal(ack(r).ok,true);assert.equal(r.body.world.opened[1],true);
+  r=await h.tick(a,cabin(-3.5,3.5),[command(2,'hold',{gift:1})]);assert.equal(ack(r).error,'out_of_reach');
+  r=await h.tick(a,{...cabin(1.85,-2.65),zone:'space'},[command(3,'open',{gift:0})]);assert.equal(ack(r).error,'out_of_reach');
+  r=await h.tick(a,{...cabin(1.85,-2.65),active:false},[command(4,'open',{gift:0})]);assert.equal(ack(r).error,'inactive');
+  r=await h.tick(a,cabin(1.85,-2.65),[command(5,'hold',{gift:0})]);assert.equal(ack(r).error,'gift_closed');assert.equal(r.body.world.opened[0],false);
 });
 
 test('concurrent holding is resolved by CAS, with exactly one owner and no losing overwrite',async()=>{

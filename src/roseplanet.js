@@ -330,12 +330,24 @@ export function buildRosePlanet(scene) {
   for(let i=0;i<5;i++){const sepal=add(bloom,leafGeo,leafMat,0,-.08,0);sepal.scale.set(.26,.36,.35);sepal.rotation.set(1.9,i*Math.PI*2/5,0);}
   const roseGlow=new THREE.PointLight(0xffb38e,.04*S*S,3*S,2);roseGlow.position.set(0,1.55,1.0);rose.add(roseGlow);
   // A tall enough bell covers the bloom; the reveal lifts it like a tiny lantern.
-  const cloche = new THREE.Group(); rose.add(cloche);
+  const cloche = new THREE.Group(); cloche.name='rose-cloche'; rose.add(cloche);
+  // Rest on the actual lawn tangent beside the rose. Using the original
+  // rose slope for the landing would bury one side of the brass rim.
+  rose.parent.updateMatrix(); rose.updateMatrix();
+  const roseToRoot=new THREE.Matrix4().multiplyMatrices(rose.parent.matrix,rose.matrix);
+  const restGround=new THREE.Vector3(-1.15,0,.25).applyMatrix4(roseToRoot);
+  restGround.y=topY(restGround.x,restGround.z);
+  const restNormal=navigation.normalAt(restGround.x,restGround.z);
+  const restOrientation=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),restNormal)
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),.15));
+  const CLOCHE_REST=restGround.addScaledVector(restNormal,-(.21-.018)*rose.scale.y)
+    .applyMatrix4(roseToRoot.clone().invert());
+  const CLOCHE_REST_ROTATION=rose.parent.quaternion.clone().invert().multiply(restOrientation);
   const bell = [new THREE.Vector2(.57, .19),new THREE.Vector2(.57,.23),new THREE.Vector2(.55,1.33)];
   for (let i = 1; i <= 18; i++) { const a = i / 18 * Math.PI / 2; bell.push(new THREE.Vector2(Math.max(.002,Math.cos(a)*.55),1.33+Math.sin(a)*.48)); }
   const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xe5f4eb, roughness:.02, metalness:0, transparent:true, opacity:.055, side:THREE.FrontSide, depthWrite:false, clearcoat:1, emissive:0x344c41, emissiveIntensity:.04 });
   const glass = add(cloche,new THREE.LatheGeometry(bell,48),glassMat); glass.renderOrder=3;
-  const glassRim = add(cloche,new THREE.TorusGeometry(.564,.018,7,48),mat.gold,0,.21,0); glassRim.rotation.x=Math.PI/2;
+  const glassRim = add(cloche,new THREE.TorusGeometry(.564,.018,7,48),mat.gold,0,.21,0); glassRim.rotation.x=Math.PI/2; glassRim.name='rose-cloche-rim';
   ball(cloche,mat.gold,0,1.86,0,.055,.065,.055);
   // Draw a slim pale reflection on the bell; no opaque glass silhouette obscures the rose.
   const glintMat = new THREE.MeshBasicMaterial({color:0xfff7d9,transparent:true,opacity:.45,depthWrite:false});
@@ -653,7 +665,13 @@ export function buildRosePlanet(scene) {
         if(questWater.visible){for(let i=0;i<18;i++){const k=(questClock*.8+i/18)%1;matrix.compose(new THREE.Vector3(-.82-k*.33,topY(-1.0,-.5)+.42-k*.30,-.43-k*.16),quat.identity(),new THREE.Vector3(1,1.5,1));questWater.setMatrixAt(i,matrix);}questWater.instanceMatrix.needsUpdate=true;}
       }
       state.open+=(state.target-state.open)*Math.min(1,dt*1.8);const o=state.open;
-      cloche.position.set(.55*o,1.65*o+.05*Math.sin(t*1.1)*o,-.22*o);cloche.rotation.z=-.12*o;
+      // The bell lifts straight up, glides aside and is set down on the grass
+      // beside the rose (rim on the ground); closing replays the path in reverse.
+      const lift=THREE.MathUtils.smoothstep(o,0,.38),glide=THREE.MathUtils.smoothstep(o,.28,.78),land=THREE.MathUtils.smoothstep(o,.66,.995);
+      const air=lift*(1-land);
+      cloche.position.set(CLOCHE_REST.x*glide,THREE.MathUtils.lerp(1.75*lift,CLOCHE_REST.y,land)+.03*Math.sin(t*1.1)*air,CLOCHE_REST.z*glide);
+      cloche.rotation.set(0,0,-.14*Math.sin(Math.PI*glide)*air);
+      cloche.quaternion.slerp(CLOCHE_REST_ROTATION,land);
       glassMat.opacity=.055+o*.015;glassMat.emissiveIntensity=.04+o*.04;
       updatePetals(o);
       const bloomBreath=1+o*.09+Math.sin(t*1.4)*.012;bloom.scale.set(1.22*bloomBreath,bloomBreath,1.22*bloomBreath);roseGlow.intensity=(.04+o*.05)*S*S;

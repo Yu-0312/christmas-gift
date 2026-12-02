@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { handleCoopRequest } from '../server/coop-api.js';
 import { MemoryStore } from '../server/stores.js';
 import { defaultPose, FIREWORKS_SEAT, FIREWORKS_DURATION } from '../server/coop-protocol.js';
+import { ROOFTOP_SEATS } from '../src/roof-layout.js';
 import { buildRoof } from '../src/roof.js';
 import { buildCabin } from '../src/cabin.js';
 import { DOME } from '../src/ship.js';
@@ -23,7 +24,10 @@ function harness() {
   const create = async () => { const r = await call('/api/rooms', { name: '小王', style: 'boy' }); assert.equal(r.status, 201); return r.body; };
   const join = async room => { const r = await call(`/api/rooms/${room.roomId}/join`, { name: '依依', style: 'girl' }); assert.equal(r.status, 200); return r.body; };
   const tick = (who, pose, commands = []) => call(`/api/rooms/${who.roomId}/tick`, { token: who.token, ...(pose ? { pose } : {}), commands });
-  return { store, call, create, join, tick, advance: ms => { time += ms; }, get time() { return time; } };
+  let partner;
+  const ready = () => tick(partner, seated({ position: [...ROOFTOP_SEATS[2].position] }));
+  const createPair = async () => { const self = await create(); partner = await join(self); await ready(); return self; };
+  return { store, call, create, createPair, ready, join, tick, advance: ms => { time += ms; }, get time() { return time; } };
 }
 
 test('fireworks interaction anchor matches the actual roof seat, with feet on its floor', () => {
@@ -53,7 +57,7 @@ test('fireworks interaction anchor matches the actual roof seat, with feet on it
 });
 
 test('only an active seated visitor within 1.6 metres of the roof bench can start fireworks', async () => {
-  const h = harness(), a = await h.create();
+  const h = harness(), a = await h.createPair();
   const cases = [
     [{ ...defaultPose(), seated: true }, 'wrong_zone'],
     [seated({ zone: 'space' }), 'wrong_zone'],
@@ -72,7 +76,9 @@ test('only an active seated visitor within 1.6 metres of the roof bench can star
 
 test('simultaneous starts use one CAS-selected show and never move the other visitor', async () => {
   const h = harness(), a = await h.create(), b = await h.join(a);
-  const [left, right] = await Promise.all([h.tick(a, seated(), [command(1)]), h.tick(b, seated(), [command(1)])]);
+  const peerPose = seated({ position: [...ROOFTOP_SEATS[2].position] });
+  await h.tick(a, seated()); await h.tick(b, peerPose);
+  const [left, right] = await Promise.all([h.tick(a, seated(), [command(1)]), h.tick(b, peerPose, [command(1)])]);
   for (const r of [left, right]) { assert.equal(r.status, 200); assert.equal(r.body.acks[0].ok, true); }
   const show = left.body.world.fireworks;
   assert.deepEqual(right.body.world.fireworks, show);
@@ -86,7 +92,7 @@ test('simultaneous starts use one CAS-selected show and never move the other vis
 });
 
 test('idempotent retries never restart a show, even after its 44-second lifetime', async () => {
-  const h = harness(), a = await h.create();
+  const h = harness(), a = await h.createPair();
   const first = await h.tick(a, seated(), [command(1)]), show = first.body.world.fireworks;
   h.advance(5_000);
   const retry = await h.tick(a, seated(), [command(1)]);
@@ -99,13 +105,13 @@ test('idempotent retries never restart a show, even after its 44-second lifetime
 });
 
 test('server wall clock defines duration and replay boundary; elapsed time is not accumulated per tick', async () => {
-  const h = harness(), a = await h.create();
+  const h = harness(), a = await h.createPair();
   assert.equal(a.serverNow, h.time); assert.equal(a.world.fireworks, null);
   const started = await h.tick(a, seated(), [command(1)]), show = started.body.world.fireworks;
   h.advance(FIREWORKS_DURATION * 1000 - 1);
   const before = await h.tick(a, seated(), [command(2)]);
   assert.equal(before.body.serverNow, show.startAt + 43_999); assert.deepEqual(before.body.world.fireworks, show);
-  h.advance(1);
+  h.advance(1); await h.ready();
   const boundary = await h.tick(a, seated(), [command(3)]);
   assert.notEqual(boundary.body.world.fireworks.id, show.id);
   assert.equal(boundary.body.world.fireworks.startAt, show.startAt + 44_000);
@@ -117,7 +123,7 @@ test('server wall clock defines duration and replay boundary; elapsed time is no
 });
 
 test('fireworks timestamps, duration, IDs and state cannot be supplied by clients', async () => {
-  const h = harness(), a = await h.create();
+  const h = harness(), a = await h.createPair();
   for (const extra of [{ startAt: 0 }, { duration: 999 }, { value: true }, { target: 'rose' }, { position: [0, 0, 0, 0] }]) {
     const r = await h.tick(a, seated(), [{ ...command(1), ...extra }]);
     assert.equal(r.status, 400);
@@ -136,10 +142,31 @@ test('a legacy persisted room without fireworks exposes null and can start norma
   assert.equal(await h.store.compareAndSwap(a.roomId, original.revision, legacy), true);
   const b = await h.join(a);
   assert.equal(b.world.fireworks, null); assert.equal(b.serverNow, h.time);
-  h.advance(250);
+  h.advance(250); await h.tick(a, seated({ position: [...ROOFTOP_SEATS[2].position] }));
   const result = await h.tick(b, seated(), [command(1)]);
   assert.equal(result.body.acks[0].ok, true); assert.equal(result.body.world.fireworks.startAt, h.time);
   const observed = await h.tick(a, defaultPose());
   assert.deepEqual(observed.body.world.fireworks, result.body.world.fireworks);
   assert.equal(observed.body.players.find(p => p.id === a.selfId).pose.zone, 'cabin');
+});
+
+test('a new shared show waits for a present active seated partner, while an existing show remains joinable', async () => {
+  const h = harness(), a = await h.create();
+  let id = 0;
+  const request = () => h.tick(a, seated(), [command(++id)]);
+  assert.equal((await request()).body.acks[0].error, 'waiting_partner');
+  const b = await h.join(a);
+  for (const pose of [defaultPose(), seated({ seated: false }), seated({ active: false }), seated({ zone: 'transit' }), seated({ position: [-18, 7.66, 10] })]) {
+    await h.tick(b, pose);
+    const r = await request(); assert.equal(r.body.acks[0].error, 'waiting_partner'); assert.equal(r.body.world.fireworks, null);
+  }
+  await h.tick(b, seated({ position: [...ROOFTOP_SEATS[2].position] }));
+  const started = await request(); assert.equal(started.body.acks[0].ok, true);
+  await h.tick(b, defaultPose());
+  assert.deepEqual((await request()).body.world.fireworks, started.body.world.fireworks, 'a standing partner does not abort a show already running');
+  h.advance(44_000);
+  assert.equal((await request()).body.acks[0].error, 'waiting_partner');
+  await h.tick(b, seated({ position: [...ROOFTOP_SEATS[2].position] }));
+  h.advance(25_000);
+  assert.equal((await request()).body.acks[0].error, 'waiting_partner', 'an expired presence cannot launch the next show');
 });

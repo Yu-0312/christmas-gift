@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { buildCabin } from '../src/cabin.js';
 import { buildBed } from '../src/bed.js';
 import { buildTree } from '../src/tree.js';
-import { buildGifts, gifts, GIFT_DEFS, giftInReach, nearestGiftInReach, openGift, resetGifts, updateGifts } from '../src/gifts.js';
+import { buildGifts, gifts, GIFT_DEFS, giftInReach, nearestGiftInReach, openGift, resetGifts, updateGifts, applyGiftModel } from '../src/gifts.js';
 import { colliders, interactives, state, rnd, rr, makeInteractive } from '../src/util.js';
 import { Player } from '../src/player.js';
 import { tr } from '../src/i18n.js';
@@ -53,7 +53,7 @@ function canvasMock() {
   return { createElement: () => ({ getContext: () => context }) };
 }
 
-test('all twelve actual cabin gifts remain pickable and obey the shared opening distance', async t => {
+test('all twelve actual cabin gifts remain pickable and open from anywhere in the cabin', async t => {
   const oldGlobals = new Map(['window', 'document'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const oldState = { ...state };
   const oldInteractives = [...interactives], oldColliders = [...colliders], oldGifts = [...gifts];
@@ -205,27 +205,27 @@ test('all twelve actual cabin gifts remain pickable and obey the shared opening 
     }
   });
 
-  await t.test('far visible boxes give translated guidance without opening or requesting a coop command', () => {
+  await t.test('far visible boxes open directly, solo or as a shared-room command', () => {
     reset(new THREE.Vector3(.12, 1.6, -.12));
-    let commands = 0;
-    window.__app.coop = { active: true, applying: false, open: () => commands++ };
-    try {
-      for (const gift of gifts) {
-        const candidates = viewpoints.filter(point => distanceXZ(point, gift.home) > 2.2 && distanceXZ(point, gift.home) < 3);
-        const from = candidates.find(point => cast(point, target(gift))?.obj === gift.inner);
-        assert.ok(from, `${gift.def.name} offers a distant hint`);
-        const picked = cast(from, target(gift));
-        assert.equal(giftInReach(gift), false);
-        const label = picked.obj.userData.interact.labelFn();
-        assert.equal(tr(label, 'zh-TW'), '再靠近一點 · 拆開這份禮物');
-        assert.equal(tr(label, 'zh-CN'), '再靠近一点 · 拆开这份礼物');
-        const toastCount = fx.toasts.length;
-        picked.obj.userData.interact.onClick(picked.hit);
-        assert.equal(gift.opened, false); assert.equal(fx.toasts.length, toastCount + 1);
-        assert.equal(tr(fx.toasts.at(-1), 'zh-CN'), '再靠近一点，就能拆开这份礼物');
-      }
-      assert.equal(commands, 0);
-    } finally { delete window.__app.coop; }
+    for (const coop of [false, true]) {
+      reset(new THREE.Vector3(.12, 1.6, -.12));
+      let commands = 0;
+      if (coop) window.__app.coop = { active: true, applying: false, open: () => commands++ };
+      try {
+        for (const gift of gifts) {
+          const candidates = viewpoints.filter(point => distanceXZ(point, gift.home) > 2.2 && distanceXZ(point, gift.home) < 3);
+          const from = candidates.find(point => cast(point, target(gift))?.obj === gift.inner);
+          assert.ok(from, `${gift.def.name} is visible from further away`);
+          const picked = cast(from, target(gift));
+          assert.equal(giftInReach(gift), true);
+          const toastCount = fx.toasts.length;
+          picked.obj.userData.interact.onClick(picked.hit);
+          assert.equal(fx.toasts.length, toastCount, 'no walk-closer hint');
+          if (!coop) assert.equal(gift.opened, true);
+        }
+        if (coop) assert.equal(commands, gifts.length);
+      } finally { delete window.__app.coop; }
+    }
   });
 
   await t.test('a nearby balloon string does not steal gift clicks, but aiming at the string or balloon still selects it', () => {
@@ -252,7 +252,7 @@ test('all twelve actual cabin gifts remain pickable and obey the shared opening 
     }
   });
 
-  await t.test('clicking a gift 4 m beyond a held plush shows guidance instead of dropping it, with either pointer mode', () => {
+  await t.test('clicking a gift 4 m beyond a held plush opens it without dropping the plush, with either pointer mode', () => {
     const app = window.__app, gift = gifts[6], heldGift = gifts[9];
     Object.assign(app, { started: true, dialogueOpen: false, coopPanelOpen: false, seated: false, transition: null });
     let drops = 0, commands = 0;
@@ -272,29 +272,25 @@ test('all twelve actual cabin gifts remain pickable and obey the shared opening 
         assert.equal(pickAt(center)?.obj, gift.inner, `held plush / ${distance} m / locked ${locked}`);
         const before = fx.toasts.length;
         click({ button: 0, clientX: 400, clientY: 300 });
-        assert.equal(drops, 0); assert.equal(commands, 0); assert.equal(gift.opened, false);
-        assert.equal(app.held, heldGift.toy); assert.equal(fx.toasts.length, before + 1);
+        assert.equal(drops, 0); assert.equal(commands, 1);
+        assert.equal(app.held, heldGift.toy); assert.equal(fx.toasts.length, before);
         delete app.coop;
       }
     } finally { delete app.coop; delete app.putDown; app.held = null; player.locked = false; }
   });
 
-  await t.test('home-based reach agrees with the server on both sides of 2.1 m despite drift, and rejects another floor', () => {
-    reset();
-    for (const gift of gifts) for (const distance of [2.09, 2.11]) {
+  await t.test('client and server both open from any distance in the cabin, despite drift, and reject another floor', () => {
+    for (const gift of gifts) for (const distance of [2.09, 2.11, 6.5]) {
       const direction = gift.home.x > 0 ? -1 : 1;
       reset(); player.pos.copy(gift.home).add(new THREE.Vector3(direction * distance, 0, 0));
-      // Deliberately put the visual box on the opposite side of the boundary.
-      gift.g.position.add(new THREE.Vector3(direction * (distance < 2.1 ? -.12 : .12), 1.6, 0));
+      gift.g.position.add(new THREE.Vector3(direction * .12, 1.6, 0));
       const participant = createParticipant('audit', 'test-hash', '距離測試', 'boy', 0);
       participant.pose = { ...defaultPose(), position: player.pos.toArray() };
       const room = makeRoom('test', participant, 0); room.world.zeroG = true;
       const acknowledgment = applyCommands(room, participant, [{ id: 1, type: 'open', gift: gift.i }])[0];
-      const expected = distance < 2.1;
-      assert.equal(acknowledgment.ok, expected, 'server contract');
-      assert.equal(giftInReach(gift), expected, `${gift.def.name}: client/server distance agree`);
-      assert.equal(tr(gift.inner.userData.interact.labelFn(), 'zh-TW'), expected ? '點選 · 拆開禮盒' : '再靠近一點 · 拆開這份禮物');
-      gift.inner.userData.interact.onClick(); assert.equal(gift.opened, expected);
+      assert.equal(acknowledgment.ok, true, 'server contract');
+      assert.equal(giftInReach(gift), true, `${gift.def.name}: client/server agree`);
+      gift.inner.userData.interact.onClick(); assert.equal(gift.opened, true);
     }
     reset(); player.level = 1;
     for (const gift of gifts) {
@@ -302,7 +298,7 @@ test('all twelve actual cabin gifts remain pickable and obey the shared opening 
       assert.equal(gift.opened, false); assert.equal(giftInReach(gift), false);
     }
     assert.equal(nearestGiftInReach(), null);
-    player.level = 0; player.pos.set(99, 0, 99); assert.equal(nearestGiftInReach(), null);
+    player.level = 0; player.pos.set(99, 0, 99); assert.ok(nearestGiftInReach());
     player.pos.copy(gifts[0].home); assert.equal(nearestGiftInReach(), gifts[0]);
   });
 
@@ -331,8 +327,66 @@ test('all twelve actual cabin gifts remain pickable and obey the shared opening 
     let requests = 0;
     window.__app.coop = { active: true, applying: true, open: () => requests++ };
     try {
-      for (const gift of gifts) { assert.equal(giftInReach(gift), false); openGift(gift, fx); assert.equal(gift.opened, true); }
+      for (const gift of gifts) { openGift(gift, fx); assert.equal(gift.opened, true); }
       assert.equal(requests, 0);
     } finally { delete window.__app.coop; }
+  });
+
+  await t.test('every mesh plush stays pickable through its body proxy without ray-testing detailed fibres', () => {
+    reset();
+    for (const gift of gifts) { gift.g.visible = false; gift.toy.wrapper.visible = false; }
+    let held = null;
+    window.__app.toggleHold = toy => { held = toy; };
+    try {
+      for (const gift of gifts.filter(item => item.toy.mesh)) {
+        const toy = gift.toy;
+        toy.wrapper.visible = true; toy.inner.scale.setScalar(1);
+        updateGifts(.016, 1); scene.updateMatrixWorld(true);
+        assert.ok(toy.hitProxy?.isMesh, `${gift.def.name}: a proxy exists`);
+        const aim = toy.hitProxy.getWorldPosition(new THREE.Vector3());
+        const original = new Map();
+        toy.mesh.traverse(object => {
+          if (!object.isMesh && !object.isPoints) return;
+          original.set(object, object.raycast);
+          // The expensive authored geometry is still visited by Three.js; its
+          // opted-out raycast must contribute no hits to the real host picker.
+          object.raycast = function(ray, hits) {
+            const before = hits.length; original.get(this).call(this, ray, hits);
+            assert.equal(hits.length, before, 'detail geometry does not test triangles');
+          };
+        });
+        try {
+          const from = nearby(gift).find(point => cast(point, aim)?.obj === toy.inner);
+          assert.ok(from, `${gift.def.name}: reachable proxy can be selected`);
+          const picked = cast(from, aim);
+          assert.equal(picked.hit.object, toy.hitProxy);
+          picked.obj.userData.interact.onClick(picked.hit); assert.equal(held, toy);
+          toy.wrapper.visible = false;
+          assert.notEqual(cast(from, aim)?.obj, toy.inner, 'hidden plush cannot intercept clicks');
+        } finally { for (const [object, raycast] of original) object.raycast = raycast; }
+      }
+    } finally { delete window.__app.toggleHold; }
+  });
+
+  await t.test('replacing a moved and scaled plush with a real GLB refits and disposes only its previous proxy', async () => {
+    reset();
+    for (const gift of gifts) { gift.g.visible = false; gift.toy.wrapper.visible = false; }
+    const gift = gifts[0], toy = gift.toy, oldProxy = toy.hitProxy;
+    toy.wrapper.visible = true; toy.wrapper.position.set(.35, .65, 1.25);
+    toy.wrapper.rotation.set(.11, .7, -.08); toy.wrapper.scale.setScalar(.82);
+    toy.inner.scale.setScalar(1); toy.body.rotation.set(.04, .13, -.02);
+    scene.updateMatrixWorld(true);
+    let disposed = 0; oldProxy.geometry.addEventListener('dispose', () => disposed++);
+    const fixture = await readFile(new URL('./fixtures/portable-pyramid.glb', import.meta.url));
+    const loaded = await applyGiftModel({ url: `data:model/gltf-binary;base64,${fixture.toString('base64')}`, height: .72, yaw: .47 }, toy, toy.mesh);
+    assert.equal(loaded, true); assert.equal(disposed, 1); assert.equal(oldProxy.parent, null);
+    scene.updateMatrixWorld(true);
+    const visibleBounds = new THREE.Box3().setFromObject(toy.mesh, true);
+    const proxyBounds = new THREE.Box3().setFromObject(toy.hitProxy, true).expandByScalar(1e-6);
+    assert.ok(proxyBounds.containsBox(visibleBounds), 'imported model remains inside its proxy after parent transforms');
+    const aim = toy.hitProxy.getWorldPosition(new THREE.Vector3());
+    const from = new THREE.Vector3(.35, 1.66, 2.35);
+    const picked = cast(from, aim);
+    assert.equal(picked?.obj, toy.inner); assert.equal(picked.hit.object, toy.hitProxy);
   });
 });
