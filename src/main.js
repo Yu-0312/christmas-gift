@@ -17,11 +17,12 @@ import { buildShip, SHIP, DOME } from './ship.js';
 import { buildRoof, ROOF } from './roof.js';
 import { createForeverMoment } from './forever.js';
 import { createFinaleMusic } from './finale-music.js';
+import { createMusicBoxPlayer } from './music-box-player.js';
 import { createSpaceFireworks } from './fireworks.js';
 import { createRooftopShow, createRooftopShowClock } from './rooftop-show.js';
 import { buildRosePlanet, ROSE } from './roseplanet.js';
 import { Player } from './player.js';
-import { unlockAudio, setMuted, audio, getAudioContext, getFinaleMusicOutput, acquireFinaleAudioFocus, sfxWhoosh, sfxWire, sfxPop, sfxChimeArp, sfxSoft, sfxBalloonPop, sfxHiss, sfxStep } from './audio.js';
+import { unlockAudio, setMuted, audio, getAudioContext, getFinaleMusicOutput, acquireFinaleAudioFocus, getMusicBoxOutput, onFinaleAudioFocus, sfxWhoosh, sfxWire, sfxPop, sfxChimeArp, sfxSoft, sfxBalloonPop, sfxHiss, sfxStep } from './audio.js';
 import { PlanetWalker } from './planet-walk.js';
 import { tr, setLang, initLang, i18n, onLanguageChange } from './i18n.js';
 import { createQuestState, reduceQuest, questPage, questTargetLabel, questFeedback } from './quest.js';
@@ -132,6 +133,10 @@ async function init() {
   if (embeddedAssets) manifest = embeddedAssets.manifest;
   else try { const r = await fetch('./assets.json', { cache: 'no-store' }); if (r.ok) manifest = await r.json(); } catch (e) { manifest = {}; }
   buildGifts(scene, fx, manifest);
+  const musicBoxPlayer = createMusicBoxPlayer({ tracks: manifest.musicBox?.tracks, volume: manifest.musicBox?.volume,
+    getContext: getAudioContext, getOutput: getMusicBoxOutput });
+  cabin.userData.recordPlayer.bind(musicBoxPlayer);
+  onFinaleAudioFocus(focused => musicBoxPlayer.setSuppressed(focused));
 
   // balloons
   const balloons = buildBalloons(scene, fx);
@@ -848,8 +853,8 @@ async function init() {
       if (a.every) { a.acc += dt; if (a.acc < a.every) continue; a.acc = 0; }
       a.fn(t, dt);
     }
-    rooftopShow.setVisible(app.started && (player.level === 1 || state.outside) && !app.atRose && !app.transition);
     rooftopClock.advance();
+    rooftopShow.setVisible(app.started && (player.level === 1 || state.outside) && !app.atRose && !app.transition);
     tree.update(t, dt); bed.update(t, dt); ship.update(t); roof.update(t, dt, camera.position); foreverMoment.update(dt); rosePlanet.update(t, dt); updateHeld(t);
     fx.update(dt, t); updateGifts(dt, t); balloons.update(dt, t);
     app.coop.update(dt,t);

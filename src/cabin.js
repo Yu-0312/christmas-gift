@@ -7,7 +7,7 @@ import {
   textTexture, radialSprite, rbox, mesh, roundedRectShape, roundedRectPath, makeInteractive, addBoxCollider,
   addCircleCollider, noiseSpeckle, knitTexture, state, clamp, starShape,
 } from './util.js';
-import { sfxSlide, sfxHiss, musicBox, sfxSoft, sfxPop } from './audio.js';
+import { sfxSlide, sfxHiss, sfxSoft, sfxPop } from './audio.js';
 import { tr, registerTextTexture } from './i18n.js';
 
 export const ROOM = { W: 8.2, D: 8.3, H: 4.8, x0: -4.1, x1: 4.1, z0: -4.15, z1: 4.15 };
@@ -794,7 +794,7 @@ function buildDoor(room, B, fx) {
 }
 
 // ---------------- back-left: rug, sofa, floor lamp, record player ----------------
-export const recordState = { on: false, spin: 0, arm: 0 };
+export const recordState = { on: false, spin: 0, arm: 0, status: 'idle', index: 0, title: '', total: 0 };
 function buildBackLeft(room, B, fx) {
   // terracotta geometric rug
   const rugTex = canvasTex(512, 384, (g, w, h) => {
@@ -877,16 +877,18 @@ function buildBackLeft(room, B, fx) {
   B.add(rbox(0.5, 0.012, 0.4, 0.005), M.walnut, [tx, 0.16, tz]);
   addBoxCollider(tx - 0.32, tz - 0.27, tx + 0.32, ROOM.z1, 'rtable');
   const rp = new THREE.Group(); rp.position.set(tx, 0.6, tz); room.add(rp);
+  rp.name = 'record-player';
   mesh(rbox(0.46, 0.1, 0.36, 0.015), M.walnut, 0, 0.05, 0, rp);
   mesh(new THREE.BoxGeometry(0.44, 0.005, 0.34), M.black, 0, 0.101, 0, rp);
   const vinylTex = canvasTex(256, 256, (g, w) => {
     g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, w, w);
     for (let r = 30; r < 128; r += 2) { g.strokeStyle = `rgba(255,255,255,${0.03 + Math.random() * 0.04})`; g.beginPath(); g.arc(128, 128, r, 0, 7); g.stroke(); }
     g.fillStyle = '#b02a24'; g.beginPath(); g.arc(128, 128, 36, 0, 7); g.fill();
-    g.fillStyle = '#f2d39a'; g.font = 'bold 14px serif'; g.textAlign = 'center'; g.fillText('NOEL', 128, 124); g.fillText('1857', 128, 142);
+    g.fillStyle = '#f2d39a'; g.font = 'bold 14px serif'; g.textAlign = 'center'; g.fillText('NOEL', 128, 124); g.fillText('♪', 128, 142);
     g.fillStyle = '#000'; g.beginPath(); g.arc(128, 128, 3, 0, 7); g.fill();
   });
   const platter = new THREE.Group(); platter.position.set(-0.05, 0.11, 0); rp.add(platter);
+  platter.name = 'record-platter';
   const vinyl = mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.006, 48), new THREE.MeshStandardMaterial({ map: vinylTex, roughness: 0.25, metalness: 0.3 }), 0, 0.005, 0, platter);
   const arm = new THREE.Group(); arm.position.set(0.17, 0.13, -0.12); rp.add(arm);
   mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.04, 12), M.copper, 0, -0.01, 0, arm);
@@ -894,20 +896,83 @@ function buildBackLeft(room, B, fx) {
   armBar.rotation.set(Math.PI / 2, 0, 0.3);
   mesh(rbox(0.025, 0.012, 0.04, 0.004), M.black, -0.065, 0.01, 0.2, arm);
   const lamp = mesh(new THREE.SphereGeometry(0.01, 8, 6), new THREE.MeshBasicMaterial({ color: 0x331100 }), 0.19, 0.08, 0.16, rp);
-  makeInteractive(rp, '点击 · 播放黑胶八音盒', () => {
-    recordState.on = !recordState.on; musicBox(recordState.on); sfxSoft();
-    lamp.material.color.set(recordState.on ? 0xff9a3c : 0x331100);
-    fx.toast(recordState.on ? '♪ 圣诞八音盒 · Jingle Bells (1857)' : '唱片机已暂停');
-  });
-  animated.push({
+  lamp.name = 'record-status-lamp';
+  // A small physical transport key, kept separate from the disc's play/pause
+  // hit area so either interaction works with the existing pointer and E key.
+  const nextKey = new THREE.Group(); nextKey.name = 'record-next'; nextKey.position.set(.167, .055, -.188); rp.add(nextKey);
+  mesh(rbox(.066, .050, .018, .009, 4), M.copper, 0, 0, 0, nextKey);
+  const nextMark = mesh(new THREE.PlaneGeometry(.044, .025), new THREE.MeshBasicMaterial({
+    map: textTexture('▶|', { w: 128, h: 64, font: 'bold 42px sans-serif', color: '#24150b' }), transparent: true,
+  }), 0, 0, -.0095, nextKey, { cast: false });
+  nextMark.rotation.y = Math.PI;
+  const nextHit = mesh(new THREE.BoxGeometry(.085, .067, .035), new THREE.MeshBasicMaterial({ visible: false }), 0, 0, -.001, nextKey, { cast: false });
+  nextHit.name = 'record-next-hit';
+
+  let player = null, unsubscribe = null, disposed = false, binding = 0;
+  let snapshot = { status: 'idle', index: 0, title: '', total: 0, reason: null };
+  const trackCopy = () => snapshot.title ? `${snapshot.title}${snapshot.total ? ` · ${snapshot.index + 1}/${snapshot.total}` : ''}` : tr('聖誕歌單');
+  const playLabel = () => tr(`${snapshot.status === 'playing' ? '暫停' : snapshot.status === 'loading' ? '載入中 · 點擊暫停' : snapshot.status === 'paused' ? '繼續播放' : snapshot.status === 'error' ? '重試播放' : '播放'} · ${trackCopy()}`);
+  const nextLabel = () => tr(snapshot.total === 1 ? `重新播放 · ${trackCopy()}` : '下一首 · 換曲並播放');
+  function updateRecord(value, announce = false) {
+    const previous = snapshot;
+    snapshot = { ...snapshot, ...value };
+    Object.assign(recordState, { on: snapshot.status === 'playing', status: snapshot.status,
+      index: snapshot.index, title: snapshot.title, total: snapshot.total });
+    lamp.material.color.set(recordState.on ? 0xff9a3c : snapshot.status === 'loading' ? 0x8c5927 : snapshot.status === 'error' ? 0x7d2e21 : 0x331100);
+    const changed = ['status', 'index', 'title', 'reason'].some(key => snapshot[key] !== previous[key]);
+    if (!announce || !changed) return;
+    if (snapshot.status === 'playing') fx.toast(tr(`♪ 正在播放 · ${trackCopy()}`));
+    else if (snapshot.status === 'loading') fx.toast(tr(`正在載入 · ${trackCopy()}`));
+    else if (snapshot.status === 'paused') fx.toast(tr(snapshot.reason === 'finale' ? '八音盒暫停了，先聽煙火的配樂。' : `已暫停 · ${trackCopy()}`));
+    else if (snapshot.status === 'error') fx.toast(tr('這首歌暫時無法播放。點擊唱片重試，或用右側銅鍵換下一首。'));
+  }
+  async function command(method) {
+    if (disposed) return;
+    if (!player) { fx.toast(tr('曲目正在準備，請稍候再試。')); return; }
+    const current = player, ticket = binding;
+    sfxSoft();
+    try { await current[method](); }
+    catch {
+      if (!disposed && player === current && binding === ticket) updateRecord({ status: 'error' }, true);
+    }
+  }
+  makeInteractive(rp, '點擊 · 播放黑膠八音盒', () => command('toggle'), { labelFn: playLabel });
+  makeInteractive(nextKey, '下一首 · 換曲並播放', () => command('next'), { labelFn: nextLabel, priority: 2 });
+  updateRecord(snapshot);
+  const animation = {
     fn: (t, dt) => {
+      if (disposed) return;
       const target = recordState.on ? 1 : 0;
       recordState.arm += (target - recordState.arm) * Math.min(1, dt * 3);
       arm.rotation.y = recordState.arm * 0.45;
       recordState.spin += dt * recordState.arm * 3.5;
       platter.rotation.y = -recordState.spin;
     },
-  });
+  };
+  animated.push(animation);
+  // The cabin is built before the asset manifest arrives. Binding later keeps
+  // transport ownership in main/audio and makes failed loads visible in-world.
+  room.userData.recordPlayer = {
+    bind(controller) {
+      if (disposed) return false;
+      unsubscribe?.(); unsubscribe = null; player = null; binding++;
+      updateRecord({ status: 'idle', index: 0, title: '', total: 0, reason: null });
+      if (!controller || !['toggle', 'next', 'subscribe'].every(key => typeof controller[key] === 'function')) return false;
+      player = controller;
+      const ticket = binding; let initial = true;
+      const stop = controller.subscribe(value => {
+        if (!disposed && binding === ticket) updateRecord(value, !initial);
+      });
+      initial = false; unsubscribe = typeof stop === 'function' ? stop : null;
+      return true;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true; binding++; unsubscribe?.(); unsubscribe = null; player = null;
+      updateRecord({ status: 'idle', title: '', total: 0 });
+      const index = animated.indexOf(animation); if (index !== -1) animated.splice(index, 1);
+    },
+  };
 }
 
 // ---------------- back-right: lockers + helmet ----------------

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createFinaleMusic } from '../src/finale-music.js';
-import { createRooftopShow } from '../src/rooftop-show.js';
+import { createRooftopShow, createRooftopShowClock } from '../src/rooftop-show.js';
 
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
@@ -161,6 +162,47 @@ test('visibilitychange stops playback and returning after an ended show does not
   f.context.currentTime = 103; f.page.setHidden(true);
   assert.deepEqual(f.sources[1].stops, [103]); assert.equal(f.music.state.playing, false);
   f.page.setHidden(false); assert.equal(f.sources.length, 2);
+});
+
+for (const returnAt of [45, 30]) test(`host frame returning from background at ${returnAt}s uses the current show phase before starting music`, async t => {
+  // Exercise the two actual host render-stage calls. Copying their intended
+  // order into this test would let a later main.js regression pass unnoticed.
+  const source = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+  const worldUpdates = source.slice(source.indexOf('    // world updates'), source.indexOf('    tree.update(t, dt)'));
+  const calls = worldUpdates.match(/^    rooftop(?:Show\.setVisible|Clock\.advance)\([^\n]*$/gm);
+  assert.equal(calls?.length, 2, 'the host frame must expose its show clock and visibility calls');
+  const frame = new Function('rooftopShow', 'rooftopClock', 'app', 'player', 'state', calls.join('\n'));
+  let milliseconds = 0;
+  const focus = [];
+  const f = fixture(t, {
+    clip: songClip, bufferDuration: 300, now: () => milliseconds,
+    acquireFocus: () => { focus.push(true); return () => focus.push(false); },
+  });
+  const { show, finishes } = withShow(f);
+  const clock = createRooftopShowClock(show, () => milliseconds);
+  t.after(() => show.dispose());
+  const hostFrame = () => frame(show, clock,
+    { started: true, atRose: false, transition: null }, { level: 1 }, { outside: false });
+  await f.music.preload(); hostFrame(); clock.startLocal(); await flush();
+  assert.equal(f.sources.length, 1); assert.deepEqual(focus, [true]);
+  milliseconds = 10000; f.context.currentTime = 110; hostFrame();
+  f.page.setHidden(true);
+  assert.equal(f.music.state.playing, false); assert.deepEqual(focus, [true, false]);
+  // No requestAnimationFrame callback runs while this tab is backgrounded.
+  milliseconds = returnAt * 1000; f.context.currentTime = 100 + returnAt;
+  f.page.setHidden(false); hostFrame(); await flush();
+  closeTo(show.state.timelineElapsed, returnAt);
+  if (returnAt >= 44) {
+    assert.equal(show.state.finished, true); assert.equal(finishes.length, 1);
+    assert.equal(f.sources.length, 1, 'an ended display must not allocate a fresh source for the remaining song tail');
+    assert.equal(f.music.state.playing, false);
+    assert.deepEqual(focus, [true, false], 'returning must not suppress the music box again after the display ended');
+  } else {
+    assert.equal(show.state.finished, false); assert.equal(finishes.length, 0);
+    assert.equal(f.sources.length, 2, 'an ongoing display can resume listening');
+    assert.deepEqual(f.sources[1].starts, [[100 + returnAt, songClip.start + returnAt, songDuration - returnAt]]);
+    assert.deepEqual(focus, [true, false, true]);
+  }
 });
 
 test('loading is shared and transient synchronous failures never poison the preload cache', async t => {

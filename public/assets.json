@@ -4,8 +4,28 @@
   "finaleMusic": {
     "url": "audio/christmas-finale.mp3",
     "start": 0,
-    "duration": 52.333333333333336,
+    "duration": 52.962698412698415,
     "volume": 0.85
   },
-  "models": {}
+  "models": {},
+  "musicBox": {
+    "tracks": [
+      {
+        "url": "audio/music-box/mistletoe.mp3",
+        "title": "Mistletoe",
+        "artist": "Justin Bieber"
+      },
+      {
+        "url": "audio/music-box/all-i-want-for-christmas-is-you.mp3",
+        "title": "All I Want for Christmas Is You",
+        "artist": "Mariah Carey"
+      },
+      {
+        "url": "audio/music-box/santa-tell-me.mp3",
+        "title": "Santa Tell Me",
+        "artist": "Ariana Grande"
+      }
+    ],
+    "volume": 0.7
+  }
 }

@@ -111,3 +111,35 @@ test('older AudioParam implementations without cancelAndHoldAtTime fade safely',
   assert.deepEqual(effects.gain.events.slice(-3),[['cancel',10],['set',1,10],['target',.25,10,.08]]);
   release();assert.deepEqual(effects.gain.events.slice(-3),[['cancel',10],['set',.25,10],['target',1,10,.35]]);
 });
+
+test('a complete-song music-box source uses the effects bus and respects master mute',async t=>{
+  const {audio}=await fixture(t),effects=audio.getMusicBoxOutput(),master=audio.getFinaleMusicOutput(),context=audio.getAudioContext();
+  assert.notEqual(effects,master);assert.deepEqual(effects.connections,[master]);
+  const song=context.createBufferSource();song.connect(effects);
+  assert.ok(reaches(song,master));assert.equal(reaches(song,master,effects),false);
+  audio.setMuted(true);const release=audio.acquireFinaleAudioFocus();
+  assert.equal(master.gain.value,0);assert.equal(effects.gain.value,.25);
+  release();assert.equal(master.gain.value,0);assert.equal(effects.gain.value,1);
+});
+
+test('focus subscriptions immediately report state, notify only first/last ownership changes, and unsubscribe',async t=>{
+  const {audio}=await fixture(t),eventsA=[],eventsB=[];let constructions=0;
+  window.AudioContext=class {constructor(){constructions++;throw new Error('must not unlock');}};
+  const unsubscribeA=audio.onFinaleAudioFocus(value=>eventsA.push(value));assert.deepEqual(eventsA,[false]);
+  const releaseA=audio.acquireFinaleAudioFocus(),releaseB=audio.acquireFinaleAudioFocus();
+  assert.deepEqual(eventsA,[false,true]);
+  const unsubscribeB=audio.onFinaleAudioFocus(value=>eventsB.push(value));assert.deepEqual(eventsB,[true]);
+  releaseA();releaseA();assert.deepEqual(eventsA,[false,true]);assert.deepEqual(eventsB,[true]);
+  unsubscribeA();unsubscribeA();releaseB();releaseB();
+  assert.deepEqual(eventsA,[false,true]);assert.deepEqual(eventsB,[true,false]);
+  unsubscribeB();const releaseC=audio.acquireFinaleAudioFocus();releaseC();
+  assert.deepEqual(eventsB,[true,false]);assert.equal(constructions,0,'listeners and focus do not ensure or resume a context');
+});
+
+test('one broken focus subscriber cannot strand focus or prevent other listeners from resuming music',async t=>{
+  const {audio}=await fixture(t),events=[];
+  const off=audio.onFinaleAudioFocus(()=>{throw new Error('subscriber failed');});
+  audio.onFinaleAudioFocus(value=>events.push(value));
+  const release=audio.acquireFinaleAudioFocus();release();
+  assert.deepEqual(events,[false,true,false]);off();
+});

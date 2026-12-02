@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { inspectManifestModels } from './model-assets.mjs';
 import { inspectFinaleAudio } from './finale-audio.mjs';
+import { inspectMusicBoxAudio } from './music-box-assets.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const offlineFiles = ['開始遊玩.html', '角色工作室.html'];
@@ -59,6 +60,15 @@ export async function checkFinaleAudioPackaging(manifest, publicDir, gameHtml) {
   if (!audio) return;
   const expected = `data:${audio.mime};base64,${audio.bytes.toString('base64')}`;
   assert(gameHtml.includes(expected), `開始遊玩.html: missing or altered embedded ${audio.path}`);
+}
+
+export async function checkMusicBoxAudioPackaging(manifest, publicDir, gameHtml) {
+  const playlist = await inspectMusicBoxAudio(manifest, publicDir);
+  if (!playlist) return;
+  for (const audio of playlist.tracks) {
+    const expected = `data:${audio.mime};base64,${audio.bytes.toString('base64')}`;
+    assert(gameHtml.includes(expected), `開始遊玩.html: missing or altered embedded musicBox.tracks[${audio.index}] ${audio.path}`);
+  }
 }
 
 async function file(path) {
@@ -117,6 +127,7 @@ async function main() {
   assert(game.includes(`data:font/ttf;base64,${(await file(resolve(root, 'public', fontFile))).toString('base64')}`), `${offlineFiles[0]}: missing or altered embedded font`);
   const manifest=JSON.parse(await readFile(resolve(root,'public/assets.json'),'utf8'));
   await checkFinaleAudioPackaging(manifest, resolve(root, 'public'), game);
+  await checkMusicBoxAudioPackaging(manifest, resolve(root, 'public'), game);
   const models=await inspectManifestModels(manifest,resolve(root,'public'));
   assert(models.errors.length===0,`Declared model assets are not portable: ${models.errors.map(x=>x.key+': '+x.message).join('; ')}`);
   for(const {bytes,path} of models.valid)for(const name of offlineFiles){

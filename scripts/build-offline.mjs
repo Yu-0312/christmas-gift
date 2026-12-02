@@ -4,14 +4,17 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { embedManifestModels } from './model-assets.mjs';
 import { embedFinaleAudio } from './finale-audio.mjs';
+import { embedMusicBoxAudio } from './music-box-assets.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dataURL = async (path, mime) => `data:${mime};base64,${(await readFile(resolve(root, 'public', path))).toString('base64')}`;
 const sourceManifest = JSON.parse(await readFile(resolve(root, 'public/assets.json'), 'utf8'));
 const modelAssets = await embedManifestModels(sourceManifest, resolve(root, 'public'));
-const resources = { manifest: await embedFinaleAudio(modelAssets.manifest, resolve(root, 'public')) };
-const { finaleMusic: omittedStudioMusic, ...studioManifest } = modelAssets.manifest;
+const withFinale = await embedFinaleAudio(modelAssets.manifest, resolve(root, 'public'));
+const resources = { manifest: await embedMusicBoxAudio(withFinale, resolve(root, 'public')) };
+const { finaleMusic: omittedStudioMusic, musicBox: omittedStudioPlaylist, ...studioManifest } = modelAssets.manifest;
 if (resources.manifest.finaleMusic) console.log('[audio] Embedded configured finale clip into the offline game.');
+if (resources.manifest.musicBox) console.log(`[audio] Embedded ${resources.manifest.musicBox.tracks.length} complete music-box tracks into the offline game.`);
 if (modelAssets.valid.length) console.log(`[models] Embedded ${modelAssets.valid.length} GLB gift entries; no model network requests are needed offline.`);
 for (const name of ['day', 'night', 'bump_roughness_clouds']) {
   const path = `textures/earth/earth_${name}_4096.jpg`;

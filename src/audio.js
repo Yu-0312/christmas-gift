@@ -1,6 +1,7 @@
 // Web Audio effects and shared output for an optional supplied finale clip.
 let ctx = null, master = null, effects = null, verb = null, verbGain = null, ambient = null;
 let finaleFocusCount = 0, effectsTarget = 1;
+const finaleFocusListeners = new Set();
 const FINALE_EFFECTS_GAIN = .25;
 export const audio = { muted: false };
 
@@ -36,6 +37,23 @@ export function setMuted(m) { audio.muted = m; if (master) master.gain.setTarget
 export function getAudioContext() { return ensure(); }
 export function getMasterNode() { ensure(); return master; }
 export function getFinaleMusicOutput() { ensure(); return master; }
+export function getMusicBoxOutput() { ensure(); return effects; }
+
+function notifyFinaleFocus(listener, active) {
+  // A UI subscriber must not strand the acquired focus or interrupt playback.
+  try { listener(active); } catch {}
+}
+
+export function onFinaleAudioFocus(listener) {
+  if (typeof listener !== 'function') throw new TypeError('Finale audio focus listener must be a function');
+  finaleFocusListeners.add(listener);
+  notifyFinaleFocus(listener, finaleFocusCount > 0);
+  return () => finaleFocusListeners.delete(listener);
+}
+
+function notifyFinaleFocusChange() {
+  for (const listener of [...finaleFocusListeners]) notifyFinaleFocus(listener, finaleFocusCount > 0);
+}
 
 function updateFinaleAudioFocus() {
   const target = finaleFocusCount ? FINALE_EFFECTS_GAIN : 1;
@@ -51,10 +69,12 @@ function updateFinaleAudioFocus() {
 // Multiple overlapping sources retain focus until the last owner releases it.
 export function acquireFinaleAudioFocus() {
   finaleFocusCount++; updateFinaleAudioFocus();
+  if (finaleFocusCount === 1) notifyFinaleFocusChange();
   let released = false;
   return () => {
     if (released) return;
     released = true; finaleFocusCount--; updateFinaleAudioFocus();
+    if (finaleFocusCount === 0) notifyFinaleFocusChange();
   };
 }
 
