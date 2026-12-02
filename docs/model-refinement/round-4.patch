@@ -1,0 +1,421 @@
+--- a/src/plush.js
++++ b/src/plush.js
+@@ -209,19 +209,22 @@
+   // A shallow amber safety eye, nestled into the sculpted socket. The iris is
+   // a real continuous cap; neither a black button nor a stack of glass balls.
+   const rings=16,segments=48,position=[],uv=[],colors=[],indices=[];
+-  const pupil=new THREE.Color(0x070a07),amber=new THREE.Color(0x9c7434),inner=new THREE.Color(0x68532d),rim=new THREE.Color(0x3d4030),color=new THREE.Color();
++  const pupil=new THREE.Color(0x070a07),amber=new THREE.Color(0x9c7434),inner=new THREE.Color(0x68532d),rim=new THREE.Color(0x3d4030),thread=new THREE.Color(0xb8b39f),color=new THREE.Color();
+   const surface=(px,py)=>{
+     const r2=((px-x)/radius)**2+((py-y)/radius)**2;
+-    return (faceSurface?faceSurface(px,py):front(sdf,px,py))+.0012+.0030*Math.max(0,1-r2);
++    return (faceSurface?faceSurface(px,py):front(sdf,px,py))+.00085+.0026*Math.max(0,1-r2);
+   };
+   for(let ring=0;ring<=rings;ring++)for(let i=0;i<segments;i++) {
+-    const r=ring/rings,a=i*Math.PI*2/segments,px=x+Math.cos(a)*r*radius,py=y+Math.sin(a)*r*radius;
++    const r=ring<=12?ring/12*.84:.84+(ring-12)/4*.16,a=i*Math.PI*2/segments,px=x+Math.cos(a)*r*radius,py=y+Math.sin(a)*r*radius;
+     position.push(px,py,surface(px,py));uv.push(.5+Math.cos(a)*r*.5,.5+Math.sin(a)*r*.5);
+-    if(r<.84)color.copy(pupil);
++    if(r<=.84)color.copy(pupil);
+     else {
+       const radial=THREE.MathUtils.smoothstep(r,.84,.90),fleck=.07*Math.sin(a*39+.6*Math.sin(a*13));
+       color.copy(inner).lerp(amber,THREE.MathUtils.clamp(radial+fleck,0,1));
+       color.lerp(rim,THREE.MathUtils.smoothstep(r,.93,1));
++      // The submillimetre sewn edge has tiny thread variation, not an extra
++      // raised eyeliner ring. Keep the black pupil and narrow amber identity.
++      color.lerp(thread,THREE.MathUtils.smoothstep(r,.955,1)*(.48+.06*Math.cos(a*24)));
+     }
+     colors.push(color.r,color.g,color.b);
+   }
+@@ -495,11 +498,11 @@
+   const faceSurface=(x,y)=>front(bodySdf,x,y);
+   for(const side of [-1,1])owlEye(head,bodySdf,side*.052,.105,.0235,faceSurface);
+ 
+-  const bz=faceSurface(0,.070),beakSdf=(x,y,z)=>{
+-    const t=THREE.MathUtils.clamp((.095-y)/.049,0,1),width=.0105*(1-t*.60);
+-    return superEllipsoid(x,y-.070,z-(bz+.002+Math.sin(t*Math.PI)*.005),width,.025,.008,1.65);
+-  };
+-  mesh(head,sculpt('owl-beak-reference-v12',beakSdf,[0,.070,bz+.005],.070,36),fabric(0x35372f,true)).castShadow=false;
++  const bz=faceSurface(0,.071),beakSdf=(x,y,z)=>{
++    const t=THREE.MathUtils.clamp((.094-y)/.046,0,1),width=.0100*(1-t*.56);
++    return superEllipsoid(x,y-.071,z-(bz+.001+Math.sin(t*Math.PI)*.005-.0025*t*t),width,.023,.008,1.75);
++  };
++  mesh(head,sculpt('owl-beak-five-pass-r4',beakSdf,[0,.071,bz+.004],.070,36),fabric(0x35372f,true)).castShadow=false;
+   const ivory=owlCloth('owl-wing-cloth',0xf3f0e5);
+   for(const side of [-1,1]) {
+     const wingRoot=group(head,[side*.136,-.039,-.005]);wingRoot.rotation.set(-.09,-side*.25,side*.12);
+--- a/src/boy.js
++++ b/src/boy.js
+@@ -72,9 +72,11 @@
+ }
+ function faceRelief(x, y) {
+   const cheeks = .0032 * Math.exp(-(((Math.abs(x) - .066) / .035) ** 2 + ((y + .030) / .038) ** 2));
+-  const bridge = .0040 * Math.exp(-((x / .013) ** 2 + ((y + .001) / .027) ** 2));
+-  const tip = .0100 * Math.exp(-((x / .016) ** 2 + ((y + .025) / .014) ** 2));
+-  return cheeks + bridge + tip;
++  const bridge = .0036 * Math.exp(-((x / .014) ** 2 + ((y + .001) / .027) ** 2));
++  const tip = .0086 * Math.exp(-((x / .016) ** 2 + ((y + .025) / .014) ** 2));
++  const noseWings = .0018 * Math.exp(-(((Math.abs(x) - .012) / .0065) ** 2 + ((y + .029) / .0065) ** 2));
++  const upperLids = .0010 * Math.exp(-(((Math.abs(x) - .044) / .023) ** 4 + ((y - .013) / .006) ** 2));
++  return cheeks + bridge + tip + noseWings + upperLids;
+ }
+ function faceZ(x, y) {
+   const r = faceRadius(y), inside = 1 - (x / r.x) ** 2 - (y / headRY) ** 2;
+@@ -296,15 +298,15 @@
+   for (const side of [-1, 1]) {
+     const cx = side * .044, cy = .005, eye = subgroup(head, [cx, cy, 0]); eyes.push(eye);
+     const origin = [cx, cy];
+-    facePatch(eye, eyeWhite, cx, cy, a => [.020 * Math.cos(a), Math.sin(a) * (Math.sin(a) > 0 ? .0086 : .0065) + side * .0007 * Math.cos(a)], { origin });
+-    facePatch(eye, iris, cx, cy + .0003, a => [.0071 * Math.cos(a), .0071 * Math.sin(a)], { origin, lift: .0010, rings: 3, segments: 32 });
+-    facePatch(eye, pupil, cx, cy + .0003, a => [.0038 * Math.cos(a), .0051 * Math.sin(a)], { origin, lift: .0013, rings: 2, segments: 24 });
++    facePatch(eye, eyeWhite, cx, cy, a => [.020 * Math.cos(a), Math.sin(a) * (Math.sin(a) > 0 ? .0080 : .0060) + side * .0005 * Math.cos(a)], { origin });
++    facePatch(eye, iris, cx, cy + .0003, a => [.0071 * Math.cos(a), .0065 * Math.sin(a)], { origin, lift: .0010, rings: 3, segments: 32 });
++    facePatch(eye, pupil, cx, cy + .0003, a => [.0038 * Math.cos(a), .0047 * Math.sin(a)], { origin, lift: .0013, rings: 2, segments: 24 });
+     facePatch(eye, glint, cx - .0022, cy + .0031, a => [.00105 * Math.cos(a), .00115 * Math.sin(a)], { origin, lift: .0016, rings: 1, segments: 14 });
+-    faceLine(eye, brow, [[cx - .020, cy - side * .0007], [cx - .009, cy + .0077], [cx + .006, cy + .0085], [cx + .020, cy + side * .0007]], .0017, .0016, origin);
+-    faceLine(head, brow, [[cx - .023, .035 - side * .002], [cx - .004, .042], [cx + .021, .036 + side * .002]], .0044);
++    faceLine(eye, brow, [[cx - .020, cy - side * .0005], [cx - .009, cy + .0071], [cx + .006, cy + .0078], [cx + .020, cy + side * .0005]], .0013, .0016, origin);
++    faceLine(head, brow, [[cx - side * .022, .034], [cx - side * .010, .0375], [cx + side * .006, .040], [cx + side * .022, .035]], .0034);
+   }
+   faceLine(head, lip, [[-.024, -.051], [-.012, -.055], [0, -.056], [.013, -.0545], [.024, -.050]], .0021, .0009);
+-  for (const side of [-1, 1]) facePatch(head, skinCrease, side * .009, -.031, a => [.0021 * Math.cos(a), .0009 * Math.sin(a)], { lift: .0006, rings: 2, segments: 16 });
++  for (const side of [-1, 1]) facePatch(head, skinCrease, side * .0105, -.0327, a => [.0014 * Math.cos(a), .00055 * Math.sin(a) + side * .00025 * Math.cos(a)], { lift: .0005, rings: 2, segments: 16 });
+   add(head, hairGeometry(), hair, undefined, undefined, undefined, true, false);
+   // Broad low relief locks sweep from the side part, fully supported by the cap.
+   for (let i = 0; i < 5; i++) hairSweep(head, i % 2 ? hair : hairLight,
+--- a/src/gifts.js
++++ b/src/gifts.js
+@@ -1,13 +1,16 @@
+ import * as THREE from 'three';
+ import { SplatMesh, dyno } from '@sparkjsdev/spark';
+-import { rnd, rr, srand, rbox, mesh, plaidTexture, makeInteractive, interactives, state, easeOutElastic, easeOutBack } from './util.js';
++import { rnd, rr, srand, rbox, mesh, plaidTexture, makeInteractive, interactives, state, easeOutElastic, easeOutBack, canvasTex } from './util.js';
+ import { sfxBurst, sfxSoft } from './audio.js';
+ import { createPlush } from './plush.js';
++import { createLegacyPlush } from './legacy-plush.js';
++import { tr, registerTextTexture } from './i18n.js';
+ import { loadModelAsset } from './model-assets.js';
+ import { Batcher } from './batch.js';
+ import { fabricRelief } from './cabin.js';
+ 
+-// 6 blind-box gifts, scattered naturally (not in a line) — spaced ≥1.3 m apart so opened toys never overlap a closed box
++// The refined six retain their indices. Six original ZIP designs are additional
++// gifts, placed in the open cabin areas without changing furniture collision.
+ export const GIFT_DEFS = [
+   { pos: [1.85, -2.65], size: [0.46, 0.38, 0.42], rot: 0.35, plaid: ['#7c1f1d', '#d8b46a', '#f0e2c4'], ribbon: 0xe8cf93, toy: 'owl', name: '聖誕雪鴞', v: { holiday: true } },
+   { pos: [2.25, -1.2], size: [0.34, 0.3, 0.34], rot: -0.5, plaid: ['#2f4a37', '#b2342b', '#e9d7b0'], ribbon: 0xb3262a, toy: 'bear', name: '圍巾輕鬆熊', v: { accCol: 0x9c3028 } },
+@@ -15,6 +18,12 @@
+   { pos: [0.08, -1.45], size: [0.3, 0.34, 0.3], rot: -0.2, plaid: ['#e9dcc2', '#9c2a22', '#3b5a40'], ribbon: 0xc9a24a, toy: 'owl', name: '依依的雪鴞', v: {} },
+   { pos: [-0.65, -2.45], size: [0.4, 0.24, 0.34], rot: 0.15, plaid: ['#5b1f2e', '#d9b26a', '#e9d7b0'], ribbon: 0xe0c27c, toy: 'bear', name: '聖誕輕鬆熊', v: { accCol: 0x456348 } },
+   { pos: [1.1, -0.75], size: [0.32, 0.4, 0.32], rot: 1.25, plaid: ['#8a4a26', '#efe0c0', '#2c4a36'], ribbon: 0xa8221f, toy: 'bunny', name: '聖誕米菲兔', v: { dress: 0xb93c32, holiday: true } },
++  { pos: [-1.65, -2.1], size: [0.46, 0.38, 0.42], rot: .35, plaid: ['#7c1f1d', '#d8b46a', '#f0e2c4'], ribbon: 0xe8cf93, toy: 'splat', legacy: true, name: '原作星塵雪鴞' },
++  { pos: [-1.8, -.6], size: [.34, .30, .34], rot: -.5, plaid: ['#2f4a37', '#b2342b', '#e9d7b0'], ribbon: 0xb3262a, toy: 'bear', legacy: true, name: '原作圍巾泰迪熊', v: { fur: 0x8a5a36, light: 0xd9b48a, acc: 'scarf', accCol: 0x9c2420 } },
++  { pos: [-2, 1.2], size: [.38, .26, .30], rot: .9, plaid: ['#c9a24a', '#6e2a1c', '#f5ead2'], ribbon: 0x7a1c1c, toy: 'bunny', legacy: true, name: '原作蝴蝶結垂耳兔', v: { fur: 0xf4efe8, inner: 0xf3b8bf, acc: 'bow', accCol: 0xd9566e } },
++  { pos: [-.55, 1], size: [.30, .34, .30], rot: -.2, plaid: ['#e9dcc2', '#9c2a22', '#3b5a40'], ribbon: 0xc9a24a, toy: 'owl', legacy: true, name: '原作毛絨雪鴞', v: {} },
++  { pos: [1.25, 1.1], size: [.40, .24, .34], rot: .15, plaid: ['#5b1f2e', '#d9b26a', '#e9d7b0'], ribbon: 0xe0c27c, toy: 'bear', legacy: true, name: '原作蝴蝶結泰迪熊', v: { fur: 0xc8955c, light: 0xf0d6b0, acc: 'bow', accCol: 0x2f5a3a } },
++  { pos: [2.45, 2.55], size: [.32, .40, .32], rot: 1.25, plaid: ['#8a4a26', '#efe0c0', '#2c4a36'], ribbon: 0xa8221f, toy: 'bunny', legacy: true, name: '原作圍巾垂耳兔', v: { fur: 0xefe2cc, inner: 0xf0b0a0, acc: 'scarf', accCol: 0xc9a24a } },
+ ];
+ 
+ export const gifts = [];
+@@ -72,8 +81,23 @@
+   return { geometry, edges };
+ }
+ 
++function recipientTagTexture() {
++  const draw = (c,W,H) => {
++    c.fillStyle = '#f2e5c9'; c.fillRect(0,0,W,H);
++    c.strokeStyle = '#c5a674'; c.lineWidth = 3; c.strokeRect(9,9,W-18,H-18);
++    c.fillStyle = '#7d292b'; c.textAlign = 'center'; c.textBaseline = 'middle';
++    c.font = '54px "Songti TC", "Noto Serif CJK TC", serif'; c.fillText(tr('給依依'),W*.55,H*.43);
++    c.fillStyle = '#7b6952'; c.font = 'italic 20px Georgia, serif'; c.fillText('with love',W*.55,H*.76);
++    c.fillStyle = '#89734d'; c.beginPath(); c.arc(24,H/2,6,0,Math.PI*2); c.fill();
++  };
++  const texture = canvasTex(384,208,draw);
++  registerTextTexture(texture,()=>draw(texture.userData.ctx,384,208));
++  return texture;
++}
++
+ export function buildGifts(scene, fx, manifest = {}) {
+   srand(9090);
++  const recipientTex = recipientTagTexture();
+   const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,226,170,1)'); gr.addColorStop(0.35, 'rgba(255,190,120,0.45)'); gr.addColorStop(1, 'rgba(255,150,90,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+   GIFT_DEFS.forEach((d, i) => {
+     const g = new THREE.Group();
+@@ -121,9 +145,19 @@
+     }
+     hems.build(lid, 'gift-ribbon-hems');
+     mesh(rbox(.037, .025, .032, .008, 3), ribMat, 0, lidTop + .014, 0, lid);
++    // A small paper tag rests on the lid, with its cord tied into the bow.
++    // Each gift owns its material so opening one cannot fade another tag.
++    const tagMat = new THREE.MeshStandardMaterial({map:recipientTex,roughness:.94,side:THREE.DoubleSide});
++    const tag = mesh(new THREE.PlaneGeometry(.096,.052),tagMat,w*.26,lidTop+.0016,dd*.28,lid,{cast:false});
++    tag.name = 'gift-recipient-tag'; tag.rotation.x = -Math.PI/2;
++    const cord = new THREE.CatmullRomCurve3([
++      new THREE.Vector3(.008,lidTop+.016,.012), new THREE.Vector3(w*.13,lidTop+.005,dd*.14),
++      new THREE.Vector3(w*.26-.042,lidTop+.002,dd*.28),
++    ]);
++    mesh(new THREE.TubeGeometry(cord,16,.0007,4),ribMat,0,0,0,lid,{cast:false}).name = 'gift-tag-cord';
+     scene.add(g);
+     const gift = {
+-      i, def: d, g, inner, body, lid, panels, glow, mats: [boxMat, ribMat], opened: false, fired: false,
++      i, def: d, g, inner, body, lid, panels, glow, mats: [boxMat, ribMat, tagMat], opened: false, fired: false,
+       toy: null, openT: -1, emergeT: -1, home: g.position.clone(), homeRot: g.rotation.clone(),
+       lidVel: new THREE.Vector3(), lidSpin: new THREE.Vector3(),
+     };
+@@ -279,7 +313,7 @@
+   scene.add(wrapper);
+   const inner = new THREE.Group(); wrapper.add(inner); inner.scale.setScalar(0.001);
+   const body = new THREE.Group(); inner.add(body);
+-  const straight = gift.def.toy === 'bunny';
++  const straight = gift.def.toy === 'bunny' && !gift.def.legacy;
+   const toy = { wrapper, inner, body, tilt: straight ? 0 : rr(-0.05, 0.05), headTilt: straight ? 0 : (rnd() < 0.5 ? -1 : 1) * rr(0.04, 0.09), breath: rnd() * 6, head: null, points: null, mesh: null, pokeT: -1, straight };
+   const fx = window.__app.fx;
+   fx.addFloater(wrapper, { hover: rr(0.8, 1.7) });
+@@ -289,7 +323,7 @@
+     buildSplatToy(toy, manifest);
+   } else {
+     const glb = manifest.models?.[gift.i];
+-    const built = createPlush(kind, toy, gift.def.v || {});
++    const built = gift.def.legacy ? createLegacyPlush(kind, toy, gift.def.v || {}) : createPlush(kind, toy, gift.def.v || {});
+     body.add(built); toy.mesh = built;
+     toy.modelStatus = 'procedural';
+     if (glb) toy.modelReady = applyGiftModel(glb, toy, built);
+--- a/src/roseplanet.js
++++ b/src/roseplanet.js
+@@ -191,8 +191,24 @@
+   // Three quiet ripples and stepping stones catch the sunset.
+   const rippleMat = lam(0xc8ebde, 0.12, { transparent: true, opacity: 0.48 });
+   for (let i = 0; i < 3; i++) {
+-    const ring = add(fixed, new THREE.TorusGeometry(.17 + i * .11, .009, 5, 40), rippleMat, 1.0, topY(1.0, 2.45) + .07 + i * .008, 2.45);
+-    ring.rotation.x = -Math.PI / 2; ring.scale.y = .75;
++    const geo=new THREE.TorusGeometry(.17+i*.11,.006,6,40);geo.scale(1,.75,1);geo.rotateX(-Math.PI/2);
++    const rp=geo.attributes.position;
++    for(let k=0;k<rp.count;k++){const x=pondX+rp.getX(k),z=pondZ+rp.getZ(k);rp.setXYZ(k,x,topY(x,z)+.074+rp.getY(k),z);}
++    geo.computeVertexNormals();add(fixed,geo,rippleMat);
++  }
++  // A little rock-fed trickle and a few reeds reward walking close to the
++  // spring. They remain inside its existing unwalkable water footprint.
++  const springStones=new THREE.Group();place(springStones,1.58,2.10,.04,-.4);
++  ball(springStones,mat.rock,0,.11,0,.18,.13,.14);ball(springStones,mat.moss,.10,.055,-.07,.11,.07,.10);
++  const trickle=new THREE.CatmullRomCurve3([new THREE.Vector3(-.08,.19,.03),new THREE.Vector3(-.14,.17,.10),new THREE.Vector3(-.19,.035,.17)]);
++  add(springStones,new THREE.TubeGeometry(trickle,14,.012,6),waterMat);
++  const reeds=new THREE.Group();place(reeds,1.77,2.86,.045,.2);
++  for(let i=0;i<3;i++){
++    const x=(i-1)*.055,h=.24+i*.055;
++    rod(reeds,mat.stem,[x,0,0],[x+.025,h,.018],.005,.0035);
++    ball(reeds,mat.terra,x+.025,h+.035,.018,.012,.047,.012);
++    const leaf=new THREE.CatmullRomCurve3([new THREE.Vector3(x,.015,0),new THREE.Vector3(x-.035,.16,.012),new THREE.Vector3(x-.085,.19,.018)]);
++    add(reeds,new THREE.TubeGeometry(leaf,10,.006,5),mat.leaf);
+   }
+   for (let i = 0; i < 4; i++) { const p = new THREE.Group(); ball(p, mat.rock, 0, 0.04, 0, .12, .05, .10); place(p, -.40 + i * .15, 2.83 + i * .13, .06); }
+   const fall = new THREE.CatmullRomCurve3([new THREE.Vector3(-2.2, topY(-2.2, 5.2) + .06, 5.2), new THREE.Vector3(-2.28, .5, 5.65), new THREE.Vector3(-2.3, -1.1, 5.7)]);
+@@ -254,7 +270,13 @@
+   add(rose, new THREE.TubeGeometry(stem, 24, .023, 7), mat.stem);
+   const leafShape = new THREE.Shape(); leafShape.moveTo(0,0); leafShape.bezierCurveTo(.20,.03,.21,.22,0,.33); leafShape.bezierCurveTo(-.13,.21,-.13,.06,0,0);
+   const leafGeo = new THREE.ShapeGeometry(leafShape, 10), leafMat = lam(0x4b874b, .08, { side: THREE.DoubleSide });
+-  for (const [y,a] of [[.5,.8],[.77,-1.4],[1.02,2.3]]) { const l = add(rose, leafGeo, leafMat, 0, y, 0); l.rotation.set(.85,a,-.35); }
++  const leafVeinGeometries=[];
++  for (const [y,a] of [[.5,.8],[.77,-1.4],[1.02,2.3]]) {
++    const l=add(rose,leafGeo,leafMat,0,y,0);l.rotation.set(.85,a,-.35);l.updateMatrix();
++    const vein=new THREE.CatmullRomCurve3([new THREE.Vector3(0,.015,.002),new THREE.Vector3(.016,.14,.004),new THREE.Vector3(0,.305,.002)]);
++    const geo=new THREE.TubeGeometry(vein,14,.003,5);geo.applyMatrix4(l.matrix);leafVeinGeometries.push(geo);
++  }
++  add(rose,mergeGeometries(leafVeinGeometries,false),mat.stem);leafVeinGeometries.forEach(geo=>geo.dispose());
+   const bloom = new THREE.Group(); bloom.name='rose-bloom';bloom.position.y = 1.36;bloom.scale.set(1.22,1,1.22);rose.add(bloom);
+   const petalMat = new THREE.MeshPhysicalMaterial({color:0xa91631,vertexColors:true,roughness:.76,sheen:.28,sheenColor:new THREE.Color(0xce5261),emissive:0x280109,emissiveIntensity:.09,side:THREE.DoubleSide});
+   const innerPetalMat=petalMat.clone();innerPetalMat.color.set(0x8c1029);
+@@ -328,12 +350,17 @@
+   // Open front, framed glowing window at the back.
+   box(shed,mat.darkWood,.56,.47,.06,-.16,.76,-.448);box(shed,mat.amber,.47,.38,.02,-.16,.76,-.408);
+   box(shed,mat.edge,.025,.40,.03,-.16,.76,-.389);box(shed,mat.edge,.49,.025,.03,-.16,.76,-.389);
++  for(const x of[-.415,.095])box(shed,mat.edge,.035,.44,.045,x,.76,-.382);
++  box(shed,mat.edge,.57,.035,.060,-.16,.99,-.373);
++  box(shed,mat.wood,.61,.045,.13,-.16,.515,-.345);
++  ball(shed,mat.gold,.035,.75,-.352,.011,.025,.006);
+   box(shed,mat.wood,1.14,.055,.31,0,.45,-.28);
+   for(const x of [-.45,.45])rod(shed,mat.darkWood,[x,.1,-.25],[x,.45,-.25],.022);
+   const lantern=new THREE.Group();lantern.position.set(.56,.85,.48);shed.add(lantern);
+   rod(lantern,mat.darkWood,[0,.12,0],[0,.29,0],.012);
+   add(lantern,new THREE.CylinderGeometry(.07,.09,.16,8),mat.amber,0,0,0);
+   add(lantern,new THREE.ConeGeometry(.11,.08,8),mat.darkWood,0,.13,0);add(lantern,new THREE.CylinderGeometry(.10,.10,.025,8),mat.darkWood,0,-.09,0);
++  for(const a of[0,Math.PI/2,Math.PI,Math.PI*1.5])rod(lantern,mat.darkWood,[Math.cos(a)*.087,-.08,Math.sin(a)*.087],[Math.cos(a)*.069,.08,Math.sin(a)*.069],.004);
+   // The can belongs on a little stone outside the doorway. The shed floor and
+   // wall lean with the lawn; placing it beside their unrotated bounds buried it.
+   const canStone=new THREE.Group();place(canStone,CAN_HOME.x,CAN_HOME.z,.025,CAN_HOME.yaw);
+@@ -358,6 +385,18 @@
+   const gripPath=new THREE.CatmullRomCurve3([new THREE.Vector3(-.229,.206,0),new THREE.Vector3(-.240,.173,0),new THREE.Vector3(-.237,.138,0)]);
+   add(can,new THREE.TubeGeometry(gripPath,12,.013,10),canInterior);
+   for(const y of [.211,.070])ball(can,canBrass,-.109,y,.014,.009,.009,.006);
++  // A curved copper maker's stamp follows the barrel rather than hovering over
++  // it. The little leaf is decoration only, with no extra hit target or label.
++  const stampSurface=(geo,lift,offsetY=0)=>{
++    const p=geo.attributes.position;
++    for(let i=0;i<p.count;i++){
++      const x=p.getX(i),y=p.getY(i)+offsetY,r=.131+(.122-.131)*(y-.055)/.15;
++      p.setXYZ(i,x,y,Math.sqrt(Math.max(0,r*r-x*x))+lift);
++    }geo.computeVertexNormals();return geo;
++  };
++  add(can,stampSurface(new THREE.CircleGeometry(.027,28),.0012,.132),canBrass);
++  const stampLeaf=new THREE.Shape();stampLeaf.moveTo(-.012,.145);stampLeaf.quadraticCurveTo(.013,.146,.011,.121);stampLeaf.quadraticCurveTo(-.012,.123,-.012,.145);
++  add(can,stampSurface(new THREE.ShapeGeometry(stampLeaf,10),.0023),canInterior);
+   // The movable watering can keeps only three material batches.
+   can.updateWorldMatrix(true,true);const canInverse=new THREE.Matrix4().copy(can.matrixWorld).invert(),canBatches=new Map();
+   can.traverse(o=>{if(!o.isMesh)return;let g=o.geometry.clone();g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(canInverse,o.matrixWorld));if(g.index)g=g.toNonIndexed();const list=canBatches.get(o.material)||[];list.push(g);canBatches.set(o.material,list);});
+--- a/src/story-characters.js
++++ b/src/story-characters.js
+@@ -115,11 +115,11 @@
+ }
+ // Soft, closed hair locks have rounded cross-sections and taper into the cap.
+ // The silhouette remains fabric-like, with no hard wedges or floating fringe.
+-function paddedLock(g,mat,points,width,depth=.013){
++function paddedLock(g,mat,points,width,depth=.013,roundness=.67){
+   const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),rows=22,sides=14,p=[],uv=[],idx=[];
+   const tangent=new THREE.Vector3(),across=new THREE.Vector3(),out=new THREE.Vector3(),zAxis=new THREE.Vector3(0,0,1);
+   for(let i=0;i<=rows;i++){
+-    const t=i/rows,c=curve.getPoint(t),taper=Math.pow(Math.sin(Math.PI*t),.67);
++    const t=i/rows,c=curve.getPoint(t),taper=Math.pow(Math.sin(Math.PI*t),roundness);
+     tangent.copy(curve.getTangent(t));across.crossVectors(tangent,zAxis).normalize();out.crossVectors(across,tangent).normalize();
+     for(let j=0;j<=sides;j++){
+       const a=j/sides*Math.PI*2,point=c.clone().addScaledVector(across,Math.cos(a)*(.0008+width*taper)).addScaledVector(out,Math.sin(a)*(.0008+depth*taper));
+@@ -262,6 +262,15 @@
+     const fitted=points.map(([x,y],i)=>[x,y,hairRZ*Math.sqrt(Math.max(0,1-(x/hairRX)**2-((y-hairCY)/hairRY)**2))+hairCZ+(i===0||i===points.length-1?-.003:.001)]);
+     paddedLock(g,hair,fitted,width*1.10,.006);
+   }
++  // Just two soft fringes cross the hairline. Their rounded tips interrupt the
++  // cap's neat arc without adding another row of leaves above the forehead.
++  for(const[points,width]of[
++    [[[-.115,1.300],[-.099,1.265],[-.062,1.233],[-.067,1.208]],.023],
++    [[[.067,1.318],[.101,1.276],[.115,1.244],[.103,1.218]],.021],
++  ]){
++    const fitted=points.map(([x,y],i)=>[x,y,hairRZ*Math.sqrt(Math.max(0,1-(x/hairRX)**2-((y-hairCY)/hairRY)**2))+hairCZ+(i===0?-.004:.003)]);
++    paddedLock(g,hair,fitted,width,.007,.46);
++  }
+   // One swept tuft grows out of the cap; its broad middle overlaps the crown.
+   paddedLock(g,hairLight,[[-.045,1.346,.092],[-.035,1.378,.067],[-.004,1.402,.040],[.035,1.408,.022]],.031,.014);
+   paddedLock(g,hairLight,[[.155,1.287,-.125],[.198,1.295,-.124],[.226,1.281,-.084],[.239,1.260,-.044]],.019,.010);
+@@ -290,15 +299,24 @@
+   const ear=new THREE.Group();ear.position.set(side*.123,.598,.102);ear.rotation.z=-side*.20;g.add(ear);
+   const rings=[[0,.056,.032],[.037,.050,.029],[.091,.032,.023],[.137,.014,.013],[.156,.004,.004],[.160,0,0]],p=[],uv=[],idx=[],n=32;
+   for(let r=0;r<rings.length;r++)for(let i=0;i<=n;i++){
+-    const a=i/n*Math.PI*2,[y,rx,rz]=rings[r];p.push(Math.sin(a)*rx,y,Math.cos(a)*rz-y*.12);uv.push(i/n,r/(rings.length-1));if(r<rings.length-1&&i<n){const k=r*(n+1)+i;idx.push(k,k+n+1,k+1,k+1,k+n+1,k+n+2);}
++    const a=i/n*Math.PI*2,[y,rx,rz]=rings[r];p.push(Math.sin(a)*rx,y,Math.cos(a)*rz-y*.12);uv.push(i/n,r/(rings.length-1));if(r<rings.length-1&&i<n){const k=r*(n+1)+i;idx.push(k,k+1,k+n+1,k+1,k+n+2,k+n+1);}
+   }
+   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();add(ear,geo,mat);
+   feltLeaf(ear,inner,[[0,.013,.033],[0,.048,.033],[0,.090,.023],[0,.130,.013]],.031,.0025);
+ }
+ function plushTailGeometry(){
+-  const points=[new THREE.Vector3(-.02,.273,-.223),new THREE.Vector3(-.14,.278,-.414),new THREE.Vector3(-.35,.218,-.50),new THREE.Vector3(-.51,.159,-.355)],curve=new THREE.CatmullRomCurve3(points),segments=48,sides=28,frames=curve.computeFrenetFrames(segments,false),p=[],uv=[],idx=[],colors=[],rust=new THREE.Color(0xc08045),ivory=new THREE.Color(0xf0dfbf);
+-  for(let i=0;i<=segments;i++){const t=i/segments,center=curve.getPoint(t),r=.017+.146*Math.pow(Math.sin(Math.PI*t),.62);for(let j=0;j<=sides;j++){const a=j/sides*Math.PI*2,off=frames.normals[i].clone().multiplyScalar(Math.cos(a)*r).addScaledVector(frames.binormals[i],Math.sin(a)*r*.92);p.push(center.x+off.x,center.y+off.y,center.z+off.z);uv.push(j/sides,t);const edge=.61+.018*Math.sin(a*5),c=t>edge?ivory:rust;colors.push(c.r,c.g,c.b);if(i<segments&&j<sides){const k=i*(sides+1)+j;idx.push(k,k+sides+1,k+1,k+1,k+sides+1,k+sides+2);}}}
+-  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();return geo;
++  const points=[new THREE.Vector3(-.02,.273,-.223),new THREE.Vector3(-.14,.278,-.414),new THREE.Vector3(-.36,.224,-.49),new THREE.Vector3(-.49,.188,-.28)],curve=new THREE.CatmullRomCurve3(points),segments=48,sides=28,frames=curve.computeFrenetFrames(segments,false),p=[],uv=[],idx=[],colors=[],rust=new THREE.Color(0xc08045),ivory=new THREE.Color(0xf0dfbf);
++  for(let i=0;i<=segments;i++){const t=i/segments,center=curve.getPoint(t),r=.017+.146*Math.pow(Math.sin(Math.PI*t),.62);for(let j=0;j<=sides;j++){const a=j/sides*Math.PI*2,off=frames.normals[i].clone().multiplyScalar(Math.cos(a)*r).addScaledVector(frames.binormals[i],Math.sin(a)*r*.92);p.push(center.x+off.x,center.y+off.y,center.z+off.z);uv.push(j/sides,t);const edge=.61+.018*Math.sin(a*5),c=t>edge?ivory:rust;colors.push(c.r,c.g,c.b);if(i<segments&&j<sides){const k=i*(sides+1)+j;idx.push(k,k+1,k+sides+1,k+1,k+sides+2,k+sides+1);}}}
++  for(const end of[0,1]){
++    const center=curve.getPoint(end),vertex=p.length/3,offset=end*segments*(sides+1),c=end?ivory:rust;
++    p.push(center.x,center.y,center.z);uv.push(.5,end);colors.push(c.r,c.g,c.b);
++    for(let j=0;j<sides;j++)end?idx.push(vertex,offset+j,offset+j+1):idx.push(vertex,offset+j+1,offset+j);
++  }
++  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();
++  geo.userData.seamPoints=[.49,.57,.65,.73,.81].map(t=>{
++    const point=curve.getPoint(t),tangent=curve.getTangent(t),up=Y.clone().addScaledVector(tangent,-Y.dot(tangent)).normalize();
++    return point.addScaledVector(up,(.017+.146*Math.pow(Math.sin(Math.PI*t),.62))*.94+.001).toArray();
++  });return geo;
+ }
+ export function createFox(){
+   const g=new THREE.Group();g.name='little-fox';const rust=plush(0xc08045),inner=plush(0xefcfab),dark=thread(0x44352d),cream=plush(0xf0dfbf),seam=thread(0xc59e72);
+@@ -319,10 +337,23 @@
+   }
+   ball(g,dark,[0,.436,.375],[.018,.012,.006]);
+   stitch(g,dark,[[-.016,.413,.365],[0,.408,.369],[.016,.413,.365]],.0022);
+-  add(g,plushTailGeometry(),plush(0xffffff,{vertexColors:true}));
++  const tailGeo=plushTailGeometry();add(g,tailGeo,plush(0xffffff,{vertexColors:true}));
+   // Quiet seam marks on the tail and paws read as fabric, without noisy fur.
+-  stitch(g,seam,[[-.405,.291,-.452],[-.453,.253,-.405],[-.485,.210,-.354]],.0018);
++  stitch(g,seam,tailGeo.userData.seamPoints,.0018);
+   g.userData.shoulderHeight=.39;g.userData.height=.75;g.userData.style='soft-plush';finish(g);
++  // A tiny curious head tilt is smoothly distributed through the neck; the
++  // embroidered face and ears move together, and all four paws stay planted.
++  const pivot=new THREE.Vector3(0,.387,.148),point=new THREE.Vector3(),normal=new THREE.Vector3(),rotation=new THREE.Quaternion(),axis=new THREE.Vector3(0,0,1);
++  for(const mesh of g.children){
++    const p=mesh.geometry.attributes.position,n=mesh.geometry.attributes.normal;
++    for(let i=0;i<p.count;i++){
++      point.fromBufferAttribute(p,i);const weight=THREE.MathUtils.smoothstep(point.y,.37,.49)*THREE.MathUtils.smoothstep(point.z,-.04,.08);
++      if(weight===0)continue;rotation.setFromAxisAngle(axis,.055*weight);
++      point.sub(pivot).applyQuaternion(rotation).add(pivot);p.setXYZ(i,point.x,point.y,point.z);
++      normal.fromBufferAttribute(n,i).applyQuaternion(rotation);n.setXYZ(i,normal.x,normal.y,normal.z);
++    }
++    mesh.geometry.computeBoundingBox();mesh.geometry.computeBoundingSphere();
++  }
+   const furMaterials=new Set(g.children.filter(m=>m.material.isMeshPhysicalMaterial).map(m=>m.material));
+   return addShortPile(g,furMaterials,{seed:2209,length:.0085,exclude:p=>(p.z>.275&&Math.abs(Math.abs(p.x)-.071)<.025&&Math.abs(p.y-.527)<.031)||(p.z>.329&&Math.abs(p.x)<.035&&p.y>.398&&p.y<.471)});
+ }
+--- a/src/roof.js
++++ b/src/roof.js
+@@ -71,6 +71,7 @@
+       for (const dx of [-bw / 2 + .035, bw / 2 - .035]) {
+         B.add(rbox(.07, .39, .64, .012), M.walnut, [bx + dx, FY + .315, bz]);
+         B.add(rbox(.08, .026, .74, .008), M.copper, [bx + dx, FY + .514, bz]);
++        B.add(new THREE.ShapeGeometry(starShape(.025, .011)), M.copper, [bx + dx, FY + .335, bz - side * .379], [0, side < 0 ? 0 : Math.PI, 0], [1, 1, 1], { cast: false });
+         for (const dz of [-.29, .29]) {
+           B.add(rbox(.07, .12, .07, .01), M.copperDark, [bx + dx, FY + .06, bz + dz]);
+           B.add(new THREE.SphereGeometry(.012, 8, 6), M.copper, [bx + dx, FY + .43, bz + Math.sign(dz) * .378], [0, 0, 0], [1, 1, .35]);
+@@ -185,12 +186,17 @@
+     // knit cushion
+     B.add(rbox(0.4, 0.06, 0.35, 0.025, 2), new THREE.MeshStandardMaterial({ map: knitTexture('#7d1f1c', '#e9d6b4'), roughness: 1 }), [bx - 0.3, FY + 0.5, cz - 1.35]);
+   }
+-  const lanternGlass = new THREE.MeshStandardMaterial({ color: 0xfff0d8, emissive: 0xffa050, emissiveIntensity: 1.4, roughness: 0.6 });
++  const lanternGlass = new THREE.MeshPhysicalMaterial({ color: 0xffebcf, emissive: 0xffa050, emissiveIntensity: .16, transparent: true, opacity: .20, depthWrite: false, roughness: .22, clearcoat: .5 });
++  const candleWax = new THREE.MeshStandardMaterial({ color: 0xf3e1bd, roughness: .82 });
++  const candleFlame = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffce83).multiplyScalar(1.7) });
+   const lanterns = [];
+   for (const [lx, lz] of [[cx - 7.6, cz - 1.9], [cx - 7.6, cz + 1.9], [cx + 8.3, cz - 1.9], [cx + 8.3, cz + 1.9], [cx - 0.8, cz - 1.95], [cx + 3.4, cz + 1.95]]) {
+     B.add(new THREE.CylinderGeometry(0.11, 0.13, 0.04, 16), M.copperDark, [lx, FY + 0.02, lz]);
+     B.add(new THREE.CylinderGeometry(0.09, 0.09, 0.26, 16), lanternGlass, [lx, FY + 0.17, lz], [0, 0, 0], [1, 1, 1], { cast: false });
+     B.add(new THREE.ConeGeometry(0.13, 0.1, 16), M.copperDark, [lx, FY + 0.35, lz]);
++    B.add(new THREE.CylinderGeometry(.047, .052, .15, 16), candleWax, [lx, FY + .12, lz]);
++    B.add(new THREE.CylinderGeometry(.002, .002, .018, 5), M.black, [lx, FY + .203, lz]);
++    B.add(new THREE.SphereGeometry(1, 10, 8), candleFlame, [lx, FY + .231, lz], [0, 0, -.13], [.012, .030, .012], { cast: false });
+     for (let bar = 0; bar < 4; bar++) {
+       const a = bar * Math.PI / 2 + Math.PI / 4;
+       B.add(new THREE.CylinderGeometry(.009, .009, .28, 6), M.copperDark, [lx + Math.cos(a) * .091, FY + .18, lz + Math.sin(a) * .091]);
+--- a/src/roof-botany.js
++++ b/src/roof-botany.js
+@@ -8,7 +8,7 @@
+ // A leaf grows from the origin along +Y. Its cupped blade has a real midrib
+ // and gently drooping tip; it is not a detached ellipsoid.
+ function leafGeometry(kind) {
+-  const rows = kind === 'rosemary' ? 4 : kind === 'petal' ? 6 : 7, cols = kind === 'rosemary' ? 2 : 4;
++  const rows = kind === 'rosemary' ? 4 : kind === 'petal' ? 8 : 9, cols = kind === 'rosemary' ? 2 : 6;
+   const positions = [], uv = [], indices = [];
+   for (let j = 0; j <= rows; j++) {
+     const t = j / rows;
+@@ -91,7 +91,7 @@
+   function leafPair(kind, curve, t, angle, length, width, color, ribs = false) {
+     const junction = curve.getPoint(t);
+     for (const side of [-1, 1]) {
+-      const direction = V(Math.cos(angle) * side, .18 + t * .13, Math.sin(angle) * side).normalize();
++      const direction = V(Math.cos(angle) * side, .13 + t * .17 + Math.sin(angle * 2.1) * .075, Math.sin(angle) * side).normalize();
+       const base = junction.clone().addScaledVector(direction, .018);
+       addStem(B, [junction, junction.clone().lerp(base, .5), base], .0025, stem, 2);
+       const { along, normal } = blade(kind, base, direction, length, width, color);
+--- a/src/ship.js
++++ b/src/ship.js
+@@ -119,7 +119,9 @@
+     B.add(new THREE.BoxGeometry(1.55, 0.04, 1.1), copperDark, [cx - 0.1, cy + 0.02, z + 0.4], [0, 0, slopeAng]);
+   }
+   // sensor mast + antenna dishes
+-  B.add(new THREE.CylinderGeometry(0.15, 0.2, 4, 8), steel, [-10, Y1 + 5, 3]);
++  B.add(new THREE.CylinderGeometry(0.15, 0.2, 4, 12), steel, [-10, Y1 + 5, 3]);
++  B.add(new THREE.CylinderGeometry(.22, .28, .15, 16), copperDark, [-10, Y1 + 6.92, 3]);
++  B.add(new THREE.SphereGeometry(.13, 16, 10), amberWin, [-10, Y1 + 7.04, 3], [0, 0, 0], [1, .72, 1], { cast: false });
+   B.add(new THREE.SphereGeometry(0.9, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), copper, [-9, Y1 + 3.6, 7.5], [Math.PI * 0.75, 0, 0.3]);
+ 
+   // ARTEMIS nameplate — clean, uncropped, on port side
+@@ -346,7 +348,7 @@
+ 
+   // hull navigation lights
+   const navs = [];
+-  for (const [x, y, z, c] of [[X0 - bowLen + 1.2, 1.9, 4.5, 0xff5040], [X1, Y1 + 0.4, Z0, 0xffb062], [X1, Y1 + 0.4, Z1, 0x80ffb0], [0, Y1 + 3.8 + 3.2, 3, 0xff5040]]) {
++  for (const [x, y, z, c] of [[X0 - bowLen + 1.2, 1.9, 4.5, 0xff5040], [X1, Y1 + 0.4, Z0, 0xffb062], [X1, Y1 + 0.4, Z1, 0x80ffb0], [-10, Y1 + 7, 3, 0xff5040]]) {
+     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+     s.position.set(x, y, z); s.scale.setScalar(1.6); ship.add(s); navs.push(s);
+   }

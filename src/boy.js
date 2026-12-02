@@ -46,7 +46,7 @@ function curveTube(parent, material, points, radius, segments = 24, radial = 8, 
 }
 
 // A continuous tapered sweep replaces the overlapping cylinders/ball joints.
-function sweep(parent, material, points, radii, squash = 1, segments = 32, radial = 24) {
+function sweep(parent, material, points, radii, squash = 1, segments = 32, radial = 24, startCapDepth = 0) {
   const curve = new THREE.CatmullRomCurve3(points.map(p => V(...p)));
   const geometry = new THREE.TubeGeometry(curve, segments, 1, radial, false);
   const positions = geometry.attributes.position, frame = curve.computeFrenetFrames(segments, false);
@@ -60,19 +60,47 @@ function sweep(parent, material, points, radii, squash = 1, segments = 32, radia
       positions.setXYZ(row * (radial + 1) + col, p.x, p.y, p.z);
     }
   }
+  if (startCapDepth > 0) {
+    // The seated thighs extend slightly outside the pelvis at their underside.
+    // Close that hidden root with a shallow rounded cap, so the open TubeGeometry
+    // cannot show triangular glimpses of the background from behind the bench.
+    const allPositions = Array.from(positions.array), uv = Array.from(geometry.attributes.uv.array), indices = Array.from(geometry.index.array);
+    const center = curve.getPointAt(0), tangent = curve.getTangentAt(0), rows = 4, starts = [0];
+    for (let row = 1; row <= rows; row++) {
+      starts.push(allPositions.length / 3);
+      const angle = row / rows * Math.PI / 2, radius = radii[0] * Math.cos(angle);
+      for (let col = 0; col <= radial; col++) {
+        const phi = col / radial * Math.PI * 2, point = center.clone().addScaledVector(tangent, -Math.sin(angle) * startCapDepth)
+          .addScaledVector(frame.normals[0], -Math.cos(phi) * radius)
+          .addScaledVector(frame.binormals[0], Math.sin(phi) * radius * squash);
+        allPositions.push(point.x, point.y, point.z); uv.push(-row / rows * .04, col / radial);
+      }
+    }
+    for (let row = 0; row < rows; row++) for (let col = 0; col < radial; col++) {
+      const a = starts[row] + col, b = starts[row + 1] + col, c = b + 1, d = a + 1;
+      indices.push(a, d, b); if (row < rows - 1) indices.push(b, d, c);
+    }
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(allPositions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geometry.setIndex(indices);
+    geometry.deleteAttribute('normal');
+  }
   geometry.computeVertexNormals(); return add(parent, geometry, material);
 }
 
 const headRY = .148;
 function faceRadius(y) {
   const lower = Math.max(0, -y / headRY);
-  return { x: .126 * (1 - .18 * lower ** 1.35), z: .110 * (1 - .07 * lower ** 1.4) };
+  // Preserve the young-adult head height while giving the jaw a softer oval
+  // profile; the previous aggressive taper became a pointed chin up close.
+  return { x: .126 * (1 - .11 * lower ** 1.35), z: .110 * (1 - .045 * lower ** 1.4) };
 }
 function faceRelief(x, y) {
   const cheeks = .0032 * Math.exp(-(((Math.abs(x) - .066) / .035) ** 2 + ((y + .030) / .038) ** 2));
-  const bridge = .0040 * Math.exp(-((x / .013) ** 2 + ((y + .001) / .027) ** 2));
-  const tip = .0100 * Math.exp(-((x / .016) ** 2 + ((y + .025) / .014) ** 2));
-  return cheeks + bridge + tip;
+  const bridge = .0036 * Math.exp(-((x / .014) ** 2 + ((y + .001) / .027) ** 2));
+  const tip = .0086 * Math.exp(-((x / .016) ** 2 + ((y + .025) / .014) ** 2));
+  const noseWings = .0018 * Math.exp(-(((Math.abs(x) - .012) / .0065) ** 2 + ((y + .029) / .0065) ** 2));
+  const upperLids = .0010 * Math.exp(-(((Math.abs(x) - .044) / .023) ** 4 + ((y - .013) / .006) ** 2));
+  return cheeks + bridge + tip + noseWings + upperLids;
 }
 function faceZ(x, y) {
   const r = faceRadius(y), inside = 1 - (x / r.x) ** 2 - (y / headRY) ** 2;
@@ -102,7 +130,7 @@ function facePatch(parent, material, cx, cy, boundary, { lift = .00065, rings = 
   }
   for (let row = 0; row < rings; row++) for (let col = 0; col < segments; col++) {
     const a = row * segments + col, b = row * segments + (col + 1) % segments, c = a + segments, d = b + segments;
-    indices.push(a, c, b, b, c, d);
+    if (row > 0) indices.push(a, c, b); indices.push(b, c, d);
   }
   const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geometry.setIndex(indices); geometry.computeVertexNormals();
@@ -130,7 +158,7 @@ function hairGeometry() {
     const sideLine = .016 - .055 * Math.max(0, -Math.cos(phi));
     const boundary = sideLine * (1 - frontal) + frontLine * frontal;
     const theta = row / rows * Math.acos((boundary - .019) / .159);
-    const flow = .0018 * Math.sin(phi * 10 + theta * 3.4) * Math.sin(theta) ** 2;
+    const flow = .0007 * Math.sin(phi * 10 + theta * 3.4) * Math.sin(theta) ** 2;
     const x = (.136 + flow) * Math.sin(theta) * Math.sin(phi);
     const y = .019 + .159 * Math.cos(theta);
     const z = -.005 + (.120 + flow) * Math.sin(theta) * Math.cos(phi);
@@ -138,7 +166,7 @@ function hairGeometry() {
   }
   for (let row = 0; row < rows; row++) for (let col = 0; col < segments; col++) {
     const a = row * (segments + 1) + col, b = a + 1, c = a + segments + 1, d = c + 1;
-    indices.push(a, c, b, b, c, d);
+    if (row > 0) indices.push(a, c, b); indices.push(b, c, d);
   }
   const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geometry.setIndex(indices); geometry.computeVertexNormals(); return geometry;
 }
@@ -148,26 +176,51 @@ function hairSweep(parent, material, points, width, lift) {
   for (let row = 0; row <= rows; row++) for (let col = 0; col <= cols; col++) {
     const t = row / rows, across = col / cols * 2 - 1, p = curve.getPoint(t), tangent = curve.getTangent(t);
     const w = width * Math.sin(Math.PI * t) ** .6, x = p.x - tangent.y * across * w, y = p.y + tangent.x * across * w;
-    positions.push(x, y, hairZ(x, y) + .0008 + lift * (1 - across * across) * Math.sin(Math.PI * t)); uv.push(t, col / cols);
+    positions.push(x, y, hairZ(x, y) + .0004 + lift * (1 - across * across) * Math.sin(Math.PI * t)); uv.push(t, col / cols);
   }
   for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) { const a = row * (cols + 1) + col, b = a + 1, c = a + cols + 1, d = c + 1; indices.push(a, c, b, b, c, d); }
   const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geometry.setIndex(indices); geometry.computeVertexNormals();
   return add(parent, geometry, material, undefined, undefined, undefined, true, false);
 }
 
-function handGeometry(side) {
-  const n = 36, size = .112, field = new MarchingCubes(n, undefined, false, false, 16000); field.isolation = 0;
+function handSurface(side) {
   const ellipsoid = (x, y, z, rx, ry, rz) => (Math.sqrt((x / rx) ** 2 + (y / ry) ** 2 + (z / rz) ** 2) - 1) * Math.min(rx, ry, rz);
+  const blend = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
+  const rotation = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, -side * .12, side * .08)), world = new THREE.Vector3(), offset = V(side * .065, .291, .353);
+  return (px, py, pz) => {
+    let d = blend(ellipsoid(px, py, pz, .022, .034, .031), ellipsoid(px + side * .010, py - .022, pz - .011, .012, .023, .016), .009);
+    // The curled fingers are shallow lobes of one hand, never separate rods.
+    for (const y of [.018, .005, -.008, -.021]) d = blend(d, ellipsoid(px + side * .002, py - y, pz - .021, .019, .009, .013), .005);
+    world.set(px, py, pz).applyMatrix4(rotation).add(offset);
+    const cupRadius = .051 + .002 * clamp((world.y - .243) / .090, 0, 1);
+    const cup = Math.hypot(world.x, world.z - .356) - cupRadius;
+    // A shallow concavity follows the actual cup wall, with a submillimetre
+    // overlap at the interface so there is no daylight or floating fingertip.
+    return -blend(-d, cup + .0006, .0015);
+  };
+}
+function handGeometry(sdf) {
+  const n = 36, size = .112, field = new MarchingCubes(n, undefined, false, false, 16000); field.isolation = 0;
   for (let z = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const px = (x / n - .5) * size, py = (y / n - .5) * size, pz = (z / n - .5) * size;
-    const palm = ellipsoid(px, py, pz, .022, .034, .031), thumb = ellipsoid(px + side * .010, py - .022, pz - .011, .012, .023, .016);
-    const h = Math.max(.009 - Math.abs(palm - thumb), 0) / .009;
-    field.field[x + y * n + z * n * n] = -(Math.min(palm, thumb) - h * h * .009 * .25);
+    field.field[x + y * n + z * n * n] = -sdf(px, py, pz);
   }
   field.update(); const geometry = new THREE.BufferGeometry(), positions = field.geometry.attributes.position.array.slice(0, field.count * 3), normals = field.geometry.attributes.normal.array.slice(0, field.count * 3);
   for (let i = 0; i < positions.length; i++) positions[i] *= size / 2;
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3)); geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3)); geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(field.count * 2), 2));
   field.geometry.dispose(); return geometry;
+}
+function handFront(sdf, x, y) {
+  let outside = .055;
+  for (let z = .053; z >= -.055; z -= .002) {
+    if (sdf(x, y, z) <= 0) {
+      let inside = z;
+      for (let i = 0; i < 14; i++) { const middle = (inside + outside) / 2; if (sdf(x, y, middle) <= 0) inside = middle; else outside = middle; }
+      return (inside + outside) / 2;
+    }
+    outside = z;
+  }
+  return 0;
 }
 
 function batch(parent, excluded = new Set()) {
@@ -204,9 +257,8 @@ export function buildBoy() {
   const skin = new THREE.MeshPhysicalMaterial({ color: 0xe6b38f, roughness: .83, metalness: 0, specularIntensity: .12, sheen: .07 });
   const faceSkin = skin.clone(); faceSkin.color.set(0xffffff); faceSkin.vertexColors = true;
   const skinCrease = new THREE.MeshStandardMaterial({ color: 0xbe896e, roughness: 1 });
-  const hair = new THREE.MeshStandardMaterial({ color: 0x3b271e, roughness: .86 });
-  const hairLight = new THREE.MeshStandardMaterial({ color: 0x483024, roughness: .88 });
-  const hairDark = new THREE.MeshStandardMaterial({ color: 0x302119, roughness: .9 });
+  const hairFinish = color => new THREE.MeshPhysicalMaterial({ color, roughness: .94, specularIntensity: .12, sheen: .12, sheenColor: new THREE.Color(0x6f5241), sheenRoughness: 1 });
+  const hair = hairFinish(0x3b271e), hairLight = hairFinish(0x402b21), hairDark = hairFinish(0x38251d);
   const brow = new THREE.MeshBasicMaterial({ color: 0x443027 }), lip = new THREE.MeshBasicMaterial({ color: 0x965f53 });
   const eyeWhite = new THREE.MeshBasicMaterial({ color: 0xe8d9bf }), iris = new THREE.MeshBasicMaterial({ color: 0x50372a }), pupil = new THREE.MeshBasicMaterial({ color: 0x211b18 });
   const glint = new THREE.MeshBasicMaterial({ color: 0xdedbc7 });
@@ -214,7 +266,7 @@ export function buildBoy() {
   // Relaxed thighs and shins; the sole contact plane matches the existing bench.
   ball(lower, denim, [0, .067, -.006], [.159, .078, .135]);
   for (const side of [-1, 1]) {
-    sweep(lower, denim, [[side * .084, .070, .003], [side * .101, .075, .205], [side * .116, .054, .396], [side * .118, .005, .438], [side * .118, -.150, .451], [side * .121, -.378, .462]], [.077, .074, .060, .056, .050, .043], 1, 64);
+    sweep(lower, denim, [[side * .084, .070, .003], [side * .101, .075, .205], [side * .116, .054, .396], [side * .118, .005, .438], [side * .118, -.150, .451], [side * .121, -.378, .462]], [.077, .074, .060, .056, .050, .043], 1, 64, 24, .031);
     const hem = add(lower, new THREE.CylinderGeometry(.045, .045, .035, 28), denim, [side * .121, -.367, .462]);
     hem.rotation.x = -.045;
     curveTube(lower, seam, [[side * .168, .047, .413], [side * .165, -.15, .447], [side * .161, -.35, .465]], .0008, 18, 5, false);
@@ -233,11 +285,21 @@ export function buildBoy() {
   for (const side of [-1, 1]) {
     sweep(upper, sweater, [[side * .100, .470, -.010], [side * .171, .490, -.010], [side * .218, .438, .023], [side * .225, .319, .129], [side * .156, .285, .237], [side * .087, .286, .319]], [.060, .065, .063, .055, .047, .042], 1, 44);
     const wrist = V(side * .087, .286, .319), direction = V(-side * .069, .001, .082).normalize();
-    const sleeveEnd = add(upper, new THREE.CylinderGeometry(.043, .044, .033, 28), cuff, wrist.toArray());
+    const cuffProfile = [[0, -.0185], [.042, -.0185], [.044, -.014], [.043, .008], [.039, .016], [.035, .019], [0, .019]];
+    const sleeveEnd = add(upper, new THREE.LatheGeometry(cuffProfile.map(p => new THREE.Vector2(...p)), 28), cuff, wrist.toArray());
     sleeveEnd.quaternion.setFromUnitVectors(V(0, 1, 0), direction);
-    add(upper, handGeometry(side), skin, [side * .065, .291, .353], undefined, [0, -side * .12, side * .08], true, false);
-    // Three short seams describe curled fingers on the single palm sculpture.
-    for (let i = 0; i < 3; i++) curveTube(upper, skinCrease, [[side * .055, .305 - i * .013, .381], [side * .066, .304 - i * .013, .384], [side * .074, .302 - i * .013, .380]], .00065, 8, 5, false).receiveShadow = false;
+    const hand = subgroup(upper, [side * .065, .291, .353]); hand.rotation.set(0, -side * .12, side * .08);
+    const handSdf = handSurface(side);
+    add(hand, handGeometry(handSdf), skin, undefined, undefined, undefined, true, false);
+    // The creases lie on the same curved knuckles, rather than hovering on a
+    // fixed front plane as the hand wraps around the cocoa cup.
+    for (const y of [.012, -.001, -.014]) {
+      const points = [-.014, -.007, 0, .007, .014].map(x => {
+        const yy = y - .0012 * (1 - (x / .014) ** 2);
+        return [x, yy, handFront(handSdf, x, yy) + .0002];
+      });
+      curveTube(hand, skinCrease, points, .00045, 16, 5, false).receiveShadow = false;
+    }
   }
   add(upper, new THREE.TorusGeometry(.073, .026, 16, 48), scarf, [0, .590, -.008], [1.22, 1, 1], [Math.PI / 2 + .035, 0, .07]);
   sweep(upper, scarf, [[.067, .585, .055], [.083, .519, .107], [.071, .447, .132], [.048, .382, .135]], [.033, .034, .034, .029], .31, 28, 16);
@@ -256,26 +318,38 @@ export function buildBoy() {
     ball(head, skin, [side * .122, -.006, -.004], [.014, .027, .018], [0, side * .16, 0], true, false);
     ball(head, skinCrease, [side * .130, -.006, .006], [.0035, .012, .008], [0, side * .16, 0], false, false);
   }
-  const eyes = [];
+  // Both eyes blink together around the same y coordinate, so one pivot lets
+  // their identical materials share draw calls without changing the animation.
+  const eyeY = .005, eyePair = subgroup(head, [0, eyeY, 0]), eyes = [eyePair];
   for (const side of [-1, 1]) {
-    const cx = side * .044, cy = .005, eye = subgroup(head, [cx, cy, 0]); eyes.push(eye);
-    const origin = [cx, cy];
-    facePatch(eye, eyeWhite, cx, cy, a => [.020 * Math.cos(a), Math.sin(a) * (Math.sin(a) > 0 ? .0086 : .0065) + side * .0007 * Math.cos(a)], { origin });
-    facePatch(eye, iris, cx, cy + .0003, a => [.0071 * Math.cos(a), .0071 * Math.sin(a)], { origin, lift: .0010, rings: 3, segments: 32 });
-    facePatch(eye, pupil, cx, cy + .0003, a => [.0038 * Math.cos(a), .0051 * Math.sin(a)], { origin, lift: .0013, rings: 2, segments: 24 });
+    const cx = side * .044, cy = eyeY, eye = eyePair;
+    const origin = [0, cy];
+    facePatch(eye, eyeWhite, cx, cy, a => [.020 * Math.cos(a), Math.sin(a) * (Math.sin(a) > 0 ? .0080 : .0060) + side * .0005 * Math.cos(a)], { origin });
+    facePatch(eye, iris, cx, cy + .0003, a => [.0071 * Math.cos(a), .0065 * Math.sin(a)], { origin, lift: .0010, rings: 3, segments: 32 });
+    facePatch(eye, pupil, cx, cy + .0003, a => [.0038 * Math.cos(a), .0047 * Math.sin(a)], { origin, lift: .0013, rings: 2, segments: 24 });
     facePatch(eye, glint, cx - .0022, cy + .0031, a => [.00105 * Math.cos(a), .00115 * Math.sin(a)], { origin, lift: .0016, rings: 1, segments: 14 });
-    faceLine(eye, brow, [[cx - .020, cy - side * .0007], [cx - .009, cy + .0077], [cx + .006, cy + .0085], [cx + .020, cy + side * .0007]], .0017, .0016, origin);
-    faceLine(head, brow, [[cx - .023, .035 - side * .002], [cx - .004, .042], [cx + .021, .036 + side * .002]], .0044);
+    faceLine(eye, brow, [[cx - .020, cy - side * .0005], [cx - .009, cy + .0071], [cx + .006, cy + .0078], [cx + .020, cy + side * .0005]], .0013, .0016, origin);
+    faceLine(head, brow, [[cx - side * .022, .034], [cx - side * .010, .0375], [cx + side * .006, .040], [cx + side * .022, .035]], .0034);
   }
   faceLine(head, lip, [[-.024, -.051], [-.012, -.055], [0, -.056], [.013, -.0545], [.024, -.050]], .0021, .0009);
-  for (const side of [-1, 1]) facePatch(head, skinCrease, side * .009, -.031, a => [.0021 * Math.cos(a), .0009 * Math.sin(a)], { lift: .0006, rings: 2, segments: 16 });
+  for (const side of [-1, 1]) facePatch(head, skinCrease, side * .0105, -.0327, a => [.0014 * Math.cos(a), .00055 * Math.sin(a) + side * .00025 * Math.cos(a)], { lift: .0005, rings: 2, segments: 16 });
   add(head, hairGeometry(), hair, undefined, undefined, undefined, true, false);
   // Broad low relief locks sweep from the side part, fully supported by the cap.
   for (let i = 0; i < 5; i++) hairSweep(head, i % 2 ? hair : hairLight,
-    [[.034 + i * .006, .149 - i * .004], [.010 - i * .009, .137 - i * .006], [-.052 - i * .011, .118 - i * .009], [-.104 - i * .001, .074 - i * .004]], .012 + i * .0007, .0033);
+    [[.034 + i * .006, .149 - i * .004], [.010 - i * .009, .137 - i * .006], [-.052 - i * .011, .118 - i * .009], [-.104 - i * .001, .074 - i * .004]], .012 + i * .0007, .0018);
   for (let i = 0; i < 3; i++) hairSweep(head, i === 1 ? hairLight : hair,
-    [[.044 + i * .006, .149 - i * .003], [.079 + i * .008, .119 - i * .006], [.112 + i * .002, .069 - i * .006]], .010, .0028);
+    [[.044 + i * .006, .149 - i * .003], [.079 + i * .008, .119 - i * .006], [.112 + i * .002, .069 - i * .006]], .010, .0015);
   hairSweep(head, hairDark, [[.044, .147], [.047, .125], [.052, .099], [.058, .080]], .0013, .0002);
+  // Hair finishes differ only by colour. Keep those colours on the vertices
+  // while batching the continuous cap and low-relief locks into one material.
+  const hairPalette = new Map([[hair, hair.color.clone()], [hairLight, hairLight.color.clone()], [hairDark, hairDark.color.clone()]]);
+  hair.color.set(0xffffff); hair.vertexColors = true;
+  for (const object of head.children) if (object.isMesh && hairPalette.has(object.material)) {
+    const color = hairPalette.get(object.material), colors = new Float32Array(object.geometry.attributes.position.count * 3);
+    for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i);
+    object.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3)); object.material = hair;
+  }
+  hairLight.dispose(); hairDark.dispose();
 
   // Very soft steam uses a local data texture: no canvas/font/network dependency.
   const steamPixels = new Uint8Array(32 * 32 * 4);

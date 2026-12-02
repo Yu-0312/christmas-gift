@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Batcher } from './batch.js';
-import { rnd, rr } from './util.js';
+import { rnd, rr, canvasTex } from './util.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -8,7 +8,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // A leaf grows from the origin along +Y. Its cupped blade has a real midrib
 // and gently drooping tip; it is not a detached ellipsoid.
 function leafGeometry(kind) {
-  const rows = kind === 'rosemary' ? 4 : kind === 'petal' ? 6 : 7, cols = kind === 'rosemary' ? 2 : 4;
+  const rows = kind === 'rosemary' ? 4 : kind === 'petal' ? 8 : 9, cols = kind === 'rosemary' ? 2 : 6;
   const positions = [], uv = [], indices = [];
   for (let j = 0; j <= rows; j++) {
     const t = j / rows;
@@ -17,7 +17,7 @@ function leafGeometry(kind) {
     width = Math.max(.006, width);
     for (let i = 0; i <= cols; i++) {
       const s = i / cols * 2 - 1;
-      positions.push(s * width, t, Math.sin(t * Math.PI) * (.11 + s * s * .10) - .13 * t * t);
+      positions.push(s * width, t, Math.sin(t * Math.PI) * (.14 + s * s * .16) - .19 * t * t);
       uv.push(i / cols, t);
     }
   }
@@ -63,8 +63,14 @@ export function buildWinterPlanting(parent, beds, { soil, metal }) {
   const wood = new THREE.MeshStandardMaterial({ color: 0x73654d, roughness: .95 });
   const vein = new THREE.MeshStandardMaterial({ color: 0xabc2af, roughness: 1 });
   const pollen = new THREE.MeshStandardMaterial({ color: 0xcfb76d, roughness: .8 });
-  const potMat = new THREE.MeshStandardMaterial({ color: 0xabc0b4, roughness: .65, metalness: .03 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .88, side: THREE.DoubleSide });
+  const potMat = new THREE.MeshPhysicalMaterial({ color: 0xb9c9bd, roughness: .47, metalness: 0, clearcoat: .18, clearcoatRoughness: .48 });
+  const leafTexture = canvasTex(128, 256, (c, w, h) => {
+    c.fillStyle = '#dce3db'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#bac8ba'; c.lineWidth = 1;
+    for (let n = 1; n < 10; n++) for (const side of [-1, 1]) { c.beginPath(); c.moveTo(w / 2, n * 23); c.quadraticCurveTo(w / 2 + side * 20, n * 23 - 10, w / 2 + side * 55, n * 23 - 25); c.stroke(); }
+    c.strokeStyle = '#edf0e5'; c.lineWidth = 2; c.beginPath(); c.moveTo(w / 2, 0); c.lineTo(w / 2, h); c.stroke();
+  });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: leafTexture, roughness: .87, side: THREE.DoubleSide });
   const petalMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95, side: THREE.DoubleSide });
   const sets = Object.fromEntries(['eucalyptus', 'rosemary', 'holly', 'basal', 'petal'].map(kind => [kind, instanceSet(leafGeometry(kind), kind === 'petal' ? petalMat : leafMat)]));
   const berries = instanceSet(new THREE.SphereGeometry(1, 10, 7), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .45 }));
@@ -85,7 +91,7 @@ export function buildWinterPlanting(parent, beds, { soil, metal }) {
   function leafPair(kind, curve, t, angle, length, width, color, ribs = false) {
     const junction = curve.getPoint(t);
     for (const side of [-1, 1]) {
-      const direction = V(Math.cos(angle) * side, .18 + t * .13, Math.sin(angle) * side).normalize();
+      const direction = V(Math.cos(angle) * side, .13 + t * .17 + Math.sin(angle * 2.1) * .075, Math.sin(angle) * side).normalize();
       const base = junction.clone().addScaledVector(direction, .018);
       addStem(B, [junction, junction.clone().lerp(base, .5), base], .0025, stem, 2);
       const { along, normal } = blade(kind, base, direction, length, width, color);
@@ -161,15 +167,15 @@ export function buildWinterPlanting(parent, beds, { soil, metal }) {
     const { x, z, width, soilY, side } = bed;
     const count = 8;
     for (let k = 0; k < count; k++) {
-      const px = x - width / 2 + .30 + k * (width - .60) / (count - 1);
+      const px = x - width / 2 + .30 + k * (width - .60) / (count - 1) + Math.sin(k * 2.4 + index) * .045;
       const phase = index * 1.27 + k * 2.4;
-      const base = V(px, soilY, z - side * (k % 3 === 0 ? .10 : .01));
+      const base = V(px, soilY, z - side * (.03 + Math.sin(k * 1.8 + index) * .11));
       if (k === 3) {
         B.add(potGeo, potMat, base.toArray());
         B.add(new THREE.TorusGeometry(.159, .007, 6, 28), metal, [base.x, base.y + .225, base.z], [Math.PI / 2, 0, 0]);
         B.add(new THREE.CylinderGeometry(.142, .142, .018, 24), soil, [base.x, base.y + .205, base.z]);
         eucalyptus(base.clone().add(V(0, .214, 0)), .76, phase);
-      } else if (k === 0 || k === 7) eucalyptus(base, k === 0 ? .77 : .64, phase);
+      } else if (k === 0 || k === 7) eucalyptus(base, (k === 0 ? .71 : .59) + (index % 3) * .035, phase);
       else if (k === 1 || k === 5) rosemary(base, .29 + (index % 2) * .035, phase);
       else if (k === 4) holly(base, phase);
       else whiteFlowers(base, phase);
@@ -183,20 +189,41 @@ export function buildWinterPlanting(parent, beds, { soil, metal }) {
   return group;
 }
 
+// A flattened thirteen-needle fan: connected tapered needles, with thickness and
+// outward normals. It reads as a small twig rather than a long conical spike.
+function firSprayGeometry() {
+  const p = [], idx = [];
+  const needle = (base, tip, width) => {
+    const dir = tip.clone().sub(base).normalize(), side = new THREE.Vector3(-dir.y, dir.x, 0).multiplyScalar(width);
+    const a = base.clone().add(side), b = base.clone().sub(side), c = base.clone().add(V(0, 0, .0025)), k = p.length / 3;
+    for (const v of [a, b, c, tip]) p.push(v.x, v.y, v.z);
+    idx.push(k, k+3, k+1, k, k+2, k+3, k+1, k+3, k+2, k, k+1, k+2);
+  };
+  needle(V(0, 0, 0), V(0, .118, 0), .003);
+  for (let i = 0; i < 6; i++) for (const side of [-1, 1]) needle(V(0, .012 + i * .015, 0), V(side * (.037 - i * .0035), .052 + i * .015, 0), .003);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.setIndex(idx); geo.computeVertexNormals(); return geo;
+}
+
 /** Full, scalloped fir boughs. The same envelope anchors the wire and bulbs. */
 export function buildWinterFir(tree, { height = 2.55, radius = .95 } = {}) {
   const B = new Batcher(), scaleY = height / 2.55;
   const bark = new THREE.MeshStandardMaterial({ color: 0x5f4b32, roughness: .95 });
-  const colors = [0x214e44, 0x2b6050, 0x376c58];
-  const foliage = colors.map(color => new THREE.MeshStandardMaterial({ color, roughness: .95 }));
-  const needles = instanceSet(new THREE.ConeGeometry(.007, .105, 4).translate(0, .0525, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95 }));
+  const colors = [0x2b5546, 0x315e4b, 0x3a6852];
+  const firTexture = canvasTex(256, 256, (c, w, h) => {
+    c.fillStyle = '#6b8170'; c.fillRect(0, 0, w, h);
+    for (let n = 0; n < 1800; n++) { const x = rnd() * w, y = rnd() * h; c.strokeStyle = n % 3 ? 'rgba(30,61,42,.12)' : 'rgba(239,247,219,.18)'; c.lineWidth = .6; c.beginPath(); c.moveTo(x, y); c.lineTo(x + rr(-5, 5), y - rr(3, 11)); c.stroke(); }
+  });
+  firTexture.wrapS = firTexture.wrapT = THREE.RepeatWrapping; firTexture.repeat.set(4, 2);
+  const foliage = colors.map(color => new THREE.MeshStandardMaterial({ color, map: firTexture, bumpMap: firTexture, bumpScale: .002, roughness: 1 }));
+  const needles = instanceSet(new THREE.ConeGeometry(.011, .125, 4).translate(0, .0625, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95 }));
+  const sprays = instanceSet(firSprayGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, side: THREE.DoubleSide }));
   const tiers = [.65, .98, 1.30, 1.62, 1.93, 2.20].map((y, i) => ({
-    y: y * scaleY, h: [.46, .44, .43, .41, .38, .35][i] * scaleY,
+    y: y * scaleY, h: [.64, .60, .56, .51, .43, .35][i] * scaleY,
     r: radius * [1, .84, .68, .52, .36, .19][i],
     branches: 12 - i, phase: i * 1.18,
   }));
-  const profile = [[-.22, .16], [-.10, 1], [.15, .83], [.48, .50], [1, .012]];
-  const modulation = (tier, a) => 1 + .055 * Math.cos(a * tier.branches + tier.phase) + .022 * Math.sin(a * 3 + tier.phase);
+  const profile = [[-.22, .14], [-.13, .68], [-.04, .93], [.10, .88], [.30, .72], [.56, .44], [1, .012]];
+  const modulation = (tier, a) => 1 + .13 * Math.cos(a * tier.branches + tier.phase) + .045 * Math.sin(a * 3 + tier.phase);
   const tips = [];
   for (const [level, tier] of tiers.entries()) {
     const p = [], uv = [], indices = [], seg = 72;
@@ -209,7 +236,22 @@ export function buildWinterFir(tree, { height = 2.55, radius = .95 } = {}) {
       indices.push(a, b, a + 1, b, b + 1, a + 1);
     }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(indices); geo.computeVertexNormals();
+    geo.scale(.88, 1, .88);
     B.add(geo, foliage[level % foliage.length]);
+    // Short sprays emerge from the bough surface, breaking up the smooth core.
+    // Each starts slightly inside the envelope so the roots cannot float.
+    for (let spray = 0; spray < 1000 - level * 90; spray++) {
+      const angle = spray * 2.399963 + level, u = rr(-.11, .86);
+      let ring = 0;
+      while (ring < profile.length - 2 && u > profile[ring + 1][0]) ring++;
+      const [y0, r0] = profile[ring], [y1, r1] = profile[ring + 1];
+      const reach = tier.r * THREE.MathUtils.lerp(r0, r1, (u - y0) / (y1 - y0)) * modulation(tier, angle);
+      const root = V(Math.cos(angle) * (reach * .89 - .007), tier.y + tier.h * u, Math.sin(angle) * (reach * .89 - .007));
+      const direction = V(Math.cos(angle) * .48, -.85 + .10 * Math.sin(angle * 4), Math.sin(angle) * .48).normalize();
+      const across = V(-Math.sin(angle), 0, Math.cos(angle)), normal = across.clone().cross(direction).normalize();
+      const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, direction, normal)), size = rr(.82, 1.1) * (1 - level * .06);
+      sprays.add(root, q, V(size, size, size), colors[(spray + level) % colors.length]);
+    }
     for (let b = 0; b < tier.branches; b++) {
       const a = (b * Math.PI * 2 - tier.phase) / tier.branches;
       const reach = tier.r * modulation(tier, a);
@@ -233,9 +275,10 @@ export function buildWinterFir(tree, { height = 2.55, radius = .95 } = {}) {
       }
     }
   }
-  B.add(new THREE.CylinderGeometry(.022, .075, height - .36, 12), bark, [0, (height + .36) / 2, 0]);
+  B.add(new THREE.CylinderGeometry(.022, .075, height - .33, 12), bark, [0, (height + .33) / 2, 0]);
   const meshes = B.build(tree, 'roof-fir-boughs');
   needles.build(tree, 'roof-fir-needles');
+  sprays.build(tree, 'roof-fir-short-sprays');
   const surfaceRadius = (heightAt, angle) => {
     let radiusAt = 0;
     for (const tier of tiers) for (let i = 0; i < profile.length - 1; i++) {

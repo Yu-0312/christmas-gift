@@ -687,7 +687,7 @@ async function init() {
     app.held = null;
     resetGifts(fx); fx.clearBeads(); reattachBells(fx);
     if (state.zeroG) { state.zeroG = false; }
-    fx.toast('🎁 已重置 · 6 个盲盒重新包好啦');
+    fx.toast(`🎁 已重置 · ${gifts.length} 个盲盒重新包好啦`);
   };
   // ---------------- keyboard ----------------
   window.addEventListener('keydown', (e) => {

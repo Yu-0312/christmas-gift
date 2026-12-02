@@ -1,0 +1,724 @@
+--- a/src/plush.js
++++ b/src/plush.js
+@@ -8,7 +8,7 @@
+  * onto the actual surface, so eyes and mouths cannot sink into the stuffing.
+  */
+ const shapeCache = new Map(), materialCache = new Map();
+-let textile, pileHeight;
++let textile, pileHeight, knitHeight;
+ function clothTexture() {
+   if (textile) return textile;
+   const c = document.createElement('canvas'); c.width = c.height = 256;
+@@ -35,19 +35,44 @@
+   for(let i=0;i<noise.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;noise[i]=(seed>>>24)/255;}
+   for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+     // Short correlated fibres, with a separate linear height signal.
+-    const h=(noise[y*256+x]*.5+noise[((y+1)%256)*256+x]*.3+noise[((y+2)%256)*256+x]*.2);
++    const fibre=noise[y*256+x]*.5+noise[((y+1)%256)*256+x]*.3+noise[((y+2)%256)*256+x]*.2;
++    const gx=Math.floor(x/8)*8,gy=Math.floor(y/8)*8,fx=THREE.MathUtils.smoothstep(x%8,0,8),fy=THREE.MathUtils.smoothstep(y%8,0,8);
++    const sample=(xx,yy)=>noise[(yy%256)*256+(xx%256)];
++    const tuft=THREE.MathUtils.lerp(THREE.MathUtils.lerp(sample(gx,gy),sample(gx+8,gy),fx),THREE.MathUtils.lerp(sample(gx,gy+8),sample(gx+8,gy+8),fx),fy);
++    const h=fibre*.65+tuft*.35;
+     const v=Math.round(35+h*190),i=(y*256+x)*4;
+     im.data[i]=im.data[i+1]=im.data[i+2]=v;im.data[i+3]=255;
+   }
+   ctx.putImageData(im,0,0);pileHeight=new THREE.CanvasTexture(c);pileHeight.wrapS=pileHeight.wrapT=THREE.RepeatWrapping;pileHeight.repeat.set(2.5,2.5);
+   return pileHeight;
++}
++function knitHeightTexture() {
++  if(knitHeight)return knitHeight;
++  const size=128,data=new Uint8Array(size*size*4);
++  for(let y=0;y<size;y++)for(let x=0;x<size;x++) {
++    const u=(x%16)/16,v=(y%16)/16;
++    const left=Math.exp(-(((u-(.28+.20*v))/.10)**2)),right=Math.exp(-(((u-(.72-.20*v))/.10)**2));
++    const height=Math.round(65+158*Math.max(left,right)*Math.sin(Math.PI*v)**.35),i=(y*size+x)*4;
++    data[i]=data[i+1]=data[i+2]=height;data[i+3]=255;
++  }
++  knitHeight=new THREE.DataTexture(data,size,size);knitHeight.needsUpdate=true;knitHeight.wrapS=knitHeight.wrapT=THREE.RepeatWrapping;
++  knitHeight.minFilter=THREE.LinearMipmapLinearFilter;knitHeight.magFilter=THREE.LinearFilter;knitHeight.generateMipmaps=true;
++  return knitHeight;
++}
++function knittedFabric(color) {
++  const key=`knitted-wool:${color}`;
++  if(!materialCache.has(key)) {
++    const material=fabric(color).clone();material.bumpMap=knitHeightTexture();material.bumpScale=.00045;
++    material.roughness=1;material.specularIntensity=.12;material.sheen=.48;material.userData.pile=false;materialCache.set(key,material);
++  }
++  return materialCache.get(key);
+ }
+ function fabric(color, stitch = false) {
+   const key = `${color}:${stitch}`;
+   if (!materialCache.has(key)) materialCache.set(key, new THREE.MeshPhysicalMaterial({
+-    color, map: clothTexture(), bumpMap: pileHeightTexture(), bumpScale: stitch ? .00020 : .00125,
+-    roughness: .94, metalness: 0, sheen: stitch ? .12 : .45,
+-    sheenColor: new THREE.Color(0xffffff), sheenRoughness: .9,
++    color, map: clothTexture(), bumpMap: pileHeightTexture(), bumpScale: stitch ? .00020 : .00160,
++    roughness: .985, metalness: 0, specularIntensity: stitch ? .10 : .16, sheen: stitch ? .12 : .52,
++    sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff),.60), sheenRoughness: .96,
+   }));
+   materialCache.get(key).userData.pile = !stitch;
+   return materialCache.get(key);
+@@ -348,6 +373,7 @@
+   };
+   const head=group(root,[0,.311,0]);toy.head=head;
+   const headSkin=mesh(head,sculpt('miffy-head-v3',headSdf,[0,.06,0],.42,100),white);
++  headSkin.userData.pileLength=1.12;
+   headSkin.userData.pileMask=p=>p.z>0&&((Math.abs(Math.abs(p.x)-.052)<.012&&Math.abs(p.y+.024)<.015)||(Math.abs(p.x)<.017&&p.y>-.067&&p.y<-.037));
+   // Facial proportions measured against the official 24 cm dress plush.
+   for(const s of [-1,1])ovalPatch(head,headSdf,black,s*.052,-.024,.0072,.010);
+@@ -387,7 +413,7 @@
+   };
+   const head=group(root,[0,.313,0]);toy.head=head;
+   const headSkin=mesh(head,sculpt('rilakkuma-head-v5',headSdf,[0,.02,0],.40,104),brown);
+-  headSkin.userData.pileDensity=1.35;headSkin.userData.pileLength=1.25;
++  headSkin.userData.pileDensity=1.35;headSkin.userData.pileLength=1.35;
+   headSkin.userData.pileMask=p=>p.z>0&&((p.x/.056)**2+((p.y+.046)/.036)**2<1||(Math.abs(Math.abs(p.x)-.068)<.013&&Math.abs(p.y+.024)<.014)||(Math.abs(Math.abs(p.x)-.120)<.031&&Math.abs(p.y-.101)<.033));
+   for(const s of [-1,1]) {
+     ovalPatch(head,headSdf,yellow,s*.120,.101,.028,.029,0,.001);
+@@ -409,21 +435,38 @@
+     return d;
+   };
+   const bodySkin=mesh(root,sculpt('rilakkuma-body-five-pass-r1',bodySdf,[0,.13,0],.37,96),brown);
+-  bodySkin.userData.pileDensity=1.3;bodySkin.userData.pileLength=1.25;
++  bodySkin.userData.pileDensity=1.3;bodySkin.userData.pileLength=1.35;
+   bodySkin.userData.pileMask=p=>p.z>0&&((p.x/.070)**2+((p.y-.127)/.071)**2<1||(Math.abs(Math.abs(p.x)-.061)<.032&&Math.abs(p.y-.035)<.027));
+   softClothPatch(root,bodySdf,0xfff5dc,0xb68144,0,.127,.068,.068);
+   for(const s of [-1,1])ovalPatch(root,bodySdf,yellow,s*.061,.034,.030,.024,0,.0012);
+   ball(root,brown,[0,.088,-.082],[.025,.024,.020]);
+   // The holiday colour is confined to a narrow, soft scarf below the face.
+-  const scarf=fabric(variant.accCol??0xa33e35);
+-  const collar=mesh(root,new THREE.TorusGeometry(.082,.009,16,64),scarf,[0,.218,0],[Math.PI/2,0,0],[1,.92,1]);
++  const scarf=knittedFabric(variant.accCol??0xa33e35),collarGeometry=new THREE.TorusGeometry(.082,.009,16,64);
++  const collarUv=collarGeometry.attributes.uv;
++  for(let i=0;i<collarUv.count;i++)collarUv.setXY(i,collarUv.getX(i)*Math.PI*2*.082/.016,collarUv.getY(i)*Math.PI*2*.009/.016);
++  const collar=mesh(root,collarGeometry,scarf,[0,.218,0],[Math.PI/2,0,0],[1,.92,1]);
+   collar.castShadow=true;
+   const ribbonPosition=[],ribbonUv=[],ribbonIndex=[];
+-  for(let row=0;row<=24;row++)for(let col=0;col<=8;col++) {
+-    const t=row/24,u=col/8-.5,cy=.217-.066*t,cx=.087+.006*Math.sin(t*2.6),px=cx+u*.026;
+-    ribbonPosition.push(px,cy,front(bodySdf,px,cy)+.004+.0015*Math.cos(u*5));ribbonUv.push(col/8,row/24);
+-  }
+-  for(let row=0;row<24;row++)for(let col=0;col<8;col++){const i=row*9+col;ribbonIndex.push(i,i+9,i+1,i+1,i+9,i+10);}
++  const rows=24,cols=8,layerSize=(rows+1)*(cols+1);
++  for(const layer of [1,-1])for(let row=0;row<=rows;row++)for(let col=0;col<=cols;col++) {
++    const t=row/rows,u=col/cols-.5,cy=.217-.066*t+.0025*(u*2)**4*t**8;
++    const cx=.087+.006*Math.sin(t*2.6)-.010*t*t,px=cx+u*.026*(1-.10*THREE.MathUtils.smoothstep(t,.75,1));
++    const z=Math.max(front(bodySdf,px,cy),.025*(1-t))+.004+.003*t*t+.0012*Math.sin(t*Math.PI*2+u*2)+.0012*Math.cos(u*5);
++    ribbonPosition.push(px,cy,z+layer*.00075);ribbonUv.push(px/.016,cy/.016);
++  }
++  for(let row=0;row<rows;row++)for(let col=0;col<cols;col++) {
++    const i=row*(cols+1)+col,j=i+layerSize;
++    ribbonIndex.push(i,i+cols+1,i+1,i+1,i+cols+1,i+cols+2,j,j+1,j+cols+1,j+1,j+cols+2,j+cols+1);
++  }
++  const perimeter=[];
++  for(let col=0;col<=cols;col++)perimeter.push(col);
++  for(let row=1;row<=rows;row++)perimeter.push(row*(cols+1)+cols);
++  for(let col=cols-1;col>=0;col--)perimeter.push(rows*(cols+1)+col);
++  for(let row=rows-1;row>0;row--)perimeter.push(row*(cols+1));
++  for(let i=0;i<perimeter.length;i++) {
++    const a=perimeter[i],b=perimeter[(i+1)%perimeter.length];
++    ribbonIndex.push(a,b,a+layerSize,b,b+layerSize,a+layerSize);
++  }
+   const ribbonGeometry=new THREE.BufferGeometry();ribbonGeometry.setAttribute('position',new THREE.Float32BufferAttribute(ribbonPosition,3));ribbonGeometry.setAttribute('uv',new THREE.Float32BufferAttribute(ribbonUv,2));ribbonGeometry.setIndex(ribbonIndex);ribbonGeometry.computeVertexNormals();
+   mesh(root,ribbonGeometry,scarf);
+   return head;
+--- a/src/boy.js
++++ b/src/boy.js
+@@ -132,7 +132,7 @@
+     const sideLine = .016 - .055 * Math.max(0, -Math.cos(phi));
+     const boundary = sideLine * (1 - frontal) + frontLine * frontal;
+     const theta = row / rows * Math.acos((boundary - .019) / .159);
+-    const flow = .0018 * Math.sin(phi * 10 + theta * 3.4) * Math.sin(theta) ** 2;
++    const flow = .0007 * Math.sin(phi * 10 + theta * 3.4) * Math.sin(theta) ** 2;
+     const x = (.136 + flow) * Math.sin(theta) * Math.sin(phi);
+     const y = .019 + .159 * Math.cos(theta);
+     const z = -.005 + (.120 + flow) * Math.sin(theta) * Math.cos(phi);
+@@ -150,7 +150,7 @@
+   for (let row = 0; row <= rows; row++) for (let col = 0; col <= cols; col++) {
+     const t = row / rows, across = col / cols * 2 - 1, p = curve.getPoint(t), tangent = curve.getTangent(t);
+     const w = width * Math.sin(Math.PI * t) ** .6, x = p.x - tangent.y * across * w, y = p.y + tangent.x * across * w;
+-    positions.push(x, y, hairZ(x, y) + .0008 + lift * (1 - across * across) * Math.sin(Math.PI * t)); uv.push(t, col / cols);
++    positions.push(x, y, hairZ(x, y) + .0004 + lift * (1 - across * across) * Math.sin(Math.PI * t)); uv.push(t, col / cols);
+   }
+   for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) { const a = row * (cols + 1) + col, b = a + 1, c = a + cols + 1, d = c + 1; indices.push(a, c, b, b, c, d); }
+   const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geometry.setIndex(indices); geometry.computeVertexNormals();
+@@ -231,9 +231,8 @@
+   const skin = new THREE.MeshPhysicalMaterial({ color: 0xe6b38f, roughness: .83, metalness: 0, specularIntensity: .12, sheen: .07 });
+   const faceSkin = skin.clone(); faceSkin.color.set(0xffffff); faceSkin.vertexColors = true;
+   const skinCrease = new THREE.MeshStandardMaterial({ color: 0xbe896e, roughness: 1 });
+-  const hair = new THREE.MeshStandardMaterial({ color: 0x3b271e, roughness: .86 });
+-  const hairLight = new THREE.MeshStandardMaterial({ color: 0x483024, roughness: .88 });
+-  const hairDark = new THREE.MeshStandardMaterial({ color: 0x302119, roughness: .9 });
++  const hairFinish = color => new THREE.MeshPhysicalMaterial({ color, roughness: .94, specularIntensity: .12, sheen: .12, sheenColor: new THREE.Color(0x6f5241), sheenRoughness: 1 });
++  const hair = hairFinish(0x3b271e), hairLight = hairFinish(0x402b21), hairDark = hairFinish(0x38251d);
+   const brow = new THREE.MeshBasicMaterial({ color: 0x443027 }), lip = new THREE.MeshBasicMaterial({ color: 0x965f53 });
+   const eyeWhite = new THREE.MeshBasicMaterial({ color: 0xe8d9bf }), iris = new THREE.MeshBasicMaterial({ color: 0x50372a }), pupil = new THREE.MeshBasicMaterial({ color: 0x211b18 });
+   const glint = new THREE.MeshBasicMaterial({ color: 0xdedbc7 });
+@@ -309,9 +308,9 @@
+   add(head, hairGeometry(), hair, undefined, undefined, undefined, true, false);
+   // Broad low relief locks sweep from the side part, fully supported by the cap.
+   for (let i = 0; i < 5; i++) hairSweep(head, i % 2 ? hair : hairLight,
+-    [[.034 + i * .006, .149 - i * .004], [.010 - i * .009, .137 - i * .006], [-.052 - i * .011, .118 - i * .009], [-.104 - i * .001, .074 - i * .004]], .012 + i * .0007, .0033);
++    [[.034 + i * .006, .149 - i * .004], [.010 - i * .009, .137 - i * .006], [-.052 - i * .011, .118 - i * .009], [-.104 - i * .001, .074 - i * .004]], .012 + i * .0007, .0018);
+   for (let i = 0; i < 3; i++) hairSweep(head, i === 1 ? hairLight : hair,
+-    [[.044 + i * .006, .149 - i * .003], [.079 + i * .008, .119 - i * .006], [.112 + i * .002, .069 - i * .006]], .010, .0028);
++    [[.044 + i * .006, .149 - i * .003], [.079 + i * .008, .119 - i * .006], [.112 + i * .002, .069 - i * .006]], .010, .0015);
+   hairSweep(head, hairDark, [[.044, .147], [.047, .125], [.052, .099], [.058, .080]], .0013, .0002);
+ 
+   // Very soft steam uses a local data texture: no canvas/font/network dependency.
+--- a/src/cabin.js
++++ b/src/cabin.js
+@@ -2,7 +2,7 @@
+ import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+ import { Batcher } from './batch.js';
+ import {
+-  C, rnd, rr, srand, pick, canvasTex, panelTexture, floorGridTexture, floorRoughTexture, screenTexture, drawScreen,
++  C, rnd, rr, srand, pick, canvasTex, panelTexture, floorGridTexture, screenTexture, drawScreen,
+   textTexture, radialSprite, rbox, mesh, roundedRectShape, roundedRectPath, makeInteractive, addBoxCollider,
+   addCircleCollider, noiseSpeckle, knitTexture, state, clamp, starShape,
+ } from './util.js';
+@@ -29,14 +29,48 @@
+   M.amberSoft = new THREE.MeshBasicMaterial({ color: new THREE.Color(C.amber).multiplyScalar(0.55) });
+   M.warmLamp = new THREE.MeshStandardMaterial({ color: 0xfff0d8, emissive: 0xffb062, emissiveIntensity: 1.6, roughness: 0.8 });
+   M.cream = new THREE.MeshStandardMaterial({ color: C.cream, roughness: 0.95, metalness: 0 });
+-  M.fabricDark = new THREE.MeshStandardMaterial({ map: knitTexture('#2a2522'), roughness: 0.95 });
+-  M.walnut = new THREE.MeshStandardMaterial({ map: woodTexture('#3a2416'), roughness: 0.55, metalness: 0.05 });
+-  M.walnutLight = new THREE.MeshStandardMaterial({ map: woodTexture('#6a4429'), roughness: 0.5, metalness: 0.05 });
++  M.fabricDark = new THREE.MeshPhysicalMaterial({ color: 0x302a26, bumpMap: fabricRelief(), bumpScale: .0006, roughness: .96, sheen: .28, sheenRoughness: 1, specularIntensity: .12 });
++  M.walnut = new THREE.MeshStandardMaterial({ map: woodTexture('#3a2416'), roughness: .70, metalness: 0 });
++  M.walnutLight = new THREE.MeshStandardMaterial({ map: woodTexture('#6a4429'), roughness: .66, metalness: 0 });
++  for (const mat of [M.walnut, M.walnutLight]) {
++    mat.bumpMap = mat.map.clone(); mat.bumpMap.colorSpace = THREE.NoColorSpace;
++    mat.bumpScale = .0008; mat.map.anisotropy = mat.bumpMap.anisotropy = 8;
++  }
+   M.plantGreen = new THREE.MeshStandardMaterial({ color: 0x2e5a2a, roughness: 0.7, side: THREE.DoubleSide });
+   M.ivy = new THREE.MeshStandardMaterial({ color: 0x1f4a22, roughness: 0.65, side: THREE.DoubleSide });
+   M.pot = new THREE.MeshStandardMaterial({ color: 0x8c4a2e, roughness: 0.85 });
+   M.rubber = new THREE.MeshStandardMaterial({ color: 0x141210, roughness: 0.9 });
+   M.white = new THREE.MeshStandardMaterial({ color: 0xece4d6, roughness: 0.4, metalness: 0.1 });
++}
++
++// Fine warp/weft relief is a data texture, separate from fabric colour. Low
++// contrast and mipmaps keep the weave quiet at room distance.
++const fabricReliefCache = new Map();
++export function fabricRelief(repeatX = 4, repeatY = 4) {
++  const key = `${repeatX}:${repeatY}`;
++  if (!fabricReliefCache.has(key)) {
++    const texture = canvasTex(128, 128, (c, W, H) => {
++      c.fillStyle = '#808080'; c.fillRect(0, 0, W, H);
++      for (let y = 0; y < H; y += 8) for (let x = 0; x < W; x += 8) {
++        const over = ((x + y) / 8) % 2 === 0;
++        c.fillStyle = '#909090'; c.fillRect(x + 1, y + 1, over ? 6 : 2, over ? 2 : 6);
++        c.fillStyle = '#717171'; c.fillRect(x + 2, y + 5, 5, 1);
++      }
++    }, { repeat: [repeatX, repeatY], srgb: false, aniso: 8 });
++    fabricReliefCache.set(key, texture);
++  }
++  return fabricReliefCache.get(key);
++}
++
++function satinFloorRoughness() {
++  return canvasTex(256, 256, (c, W, H) => {
++    c.fillStyle = '#dadada'; c.fillRect(0, 0, W, H);
++    for (let y = 0; y < H; y += 16) for (let x = 0; x < W; x += 16) {
++      const value = 213 + ((x * 7 + y * 3) % 17);
++      c.fillStyle = `rgb(${value},${value},${value})`; c.fillRect(x + 2, y + 2, 12, 12);
++      c.fillStyle = '#f4f4f4'; c.fillRect(x + 5, y + 5, 6, 6);
++    }
++  }, { repeat: [4, 4], srgb: false, aniso: 8 });
+ }
+ 
+ function woodTexture(base) {
+@@ -120,7 +154,7 @@
+ function buildShell(room, B) {
+   const { x0, x1, z0, z1, H } = ROOM;
+   // floor (charcoal metal grating)
+-  const floorMat = new THREE.MeshStandardMaterial({ map: floorGridTexture(), roughnessMap: floorRoughTexture(), color: 0xcab49a, roughness: 0.34, metalness: 0.4, envMapIntensity: 0.25 });
++  const floorMat = new THREE.MeshStandardMaterial({ map: floorGridTexture(), roughnessMap: satinFloorRoughness(), color: 0xcab49a, roughness: .90, metalness: .24, envMapIntensity: .20 });
+   floorMat.map.repeat.set(4, 4); floorMat.roughnessMap.repeat.set(4, 4);
+   floorMat.map.anisotropy = 8; floorMat.roughnessMap.anisotropy = 8;
+   const floor = mesh(new THREE.PlaneGeometry(ROOM.W, ROOM.D), floorMat, 0, 0, 0, room, { cast: false });
+@@ -761,11 +795,11 @@
+   }
+   for (const [lx, lz] of [[-0.8, -0.35], [0.8, -0.35], [-0.8, 0.35], [0.8, 0.35]]) B.add(new THREE.CylinderGeometry(0.025, 0.02, 0.08, 10), M.copper, [sx + lx, 0.04, sz + lz]);
+   // throw pillow + knit blanket
+-  const pillowMat=new THREE.MeshStandardMaterial({map:knitTexture('#7d1f1c','#e9d6b4'),roughness:1});
++  const pillowMat=new THREE.MeshPhysicalMaterial({map:knitTexture('#7d1f1c','#e9d6b4'),bumpMap:fabricRelief(2,2),bumpScale:.0005,roughness:.98,sheen:.25,sheenRoughness:1,specularIntensity:.1});
+   const pillowPose=[-Math.PI/2-.22,.18,.10],pillowPosition=[sx-.45,.64,sz+.10];
+   B.add(cushionGeometry(.39,.13,.36,.032),pillowMat,pillowPosition,pillowPose);
+   B.add(cushionPiping(.39,.36,.057,.0025),upholsteryWelt,pillowPosition,pillowPose);
+-  const blanketMat=new THREE.MeshStandardMaterial({map:knitTexture('#d9c3a0'),roughness:1,side:THREE.DoubleSide});
++  const blanketMat=new THREE.MeshPhysicalMaterial({map:knitTexture('#d9c3a0'),bumpMap:fabricRelief(),bumpScale:.00065,roughness:1,sheen:.32,sheenRoughness:1,specularIntensity:.1,side:THREE.DoubleSide});
+   const drapePath=new THREE.CatmullRomCurve3([
+     new THREE.Vector3(0,.500,.16),new THREE.Vector3(0,.505,-.10),
+     new THREE.Vector3(0,.485,-.33),new THREE.Vector3(0,.440,-.40),
+--- a/src/bed.js
++++ b/src/bed.js
+@@ -1,6 +1,6 @@
+ import * as THREE from 'three';
+ import { rnd, rr, srand, mesh, rbox, makeInteractive, addBoxCollider, knitTexture, canvasTex, noiseSpeckle, state, easeInOut, roundedRectPath } from './util.js';
+-import { M } from './cabin.js';
++import { M, fabricRelief } from './cabin.js';
+ import { sfxSoft, sfxPop, sfxBell } from './audio.js';
+ 
+ export const BED = { cx: -3.32, cz: -1.85, w: 1.5, len: 2.2, top: 0.6 };
+@@ -19,6 +19,9 @@
+     const edge = Math.exp(-Math.abs(y)*12);
+     const gathers = Math.sin(angle*12 + .6) * .0035 * edge * (1-Math.exp(-Math.abs(y)*38));
+     p.setXYZ(i, x, signed(y,.82)*height*.5 + gathers, z);
++    // Planar textile coordinates avoid the sphere's pinched rings on the
++    // broad stuffed faces; the sewn edge hides the side projection.
++    geometry.attributes.uv.setXY(i, x / width + .5, z / depth + .5);
+   }
+   geometry.computeVertexNormals();
+   mesh(geometry, material, 0, 0, 0, group);
+@@ -49,16 +52,16 @@
+   }
+   // headboard (window side, -z)
+   mesh(rbox(w + 0.14, 1.1, 0.1, 0.04), M.copperDark, 0, 0.75, -len / 2 - 0.08, g);
+-  const headboardLinen = new THREE.MeshStandardMaterial({ map: knitTexture('#cdb08a'), roughness: 1 });
++  const headboardLinen = new THREE.MeshPhysicalMaterial({ color: 0xcdb08a, bumpMap: fabricRelief(3,3), bumpScale: .0005, roughness: .98, sheen: .25, sheenRoughness: 1, specularIntensity: .1 });
+   for (let i = 0; i < 3; i++) {
+     const pad = sewnPillow(g, w / 3 - .055, .105, .56, headboardLinen, [-w / 3 + i * w / 3, .92, -len / 2 - .012], [Math.PI / 2, 0, 0]);
+     pad.name = 'bed-soft-headboard';
+   }
+   // pillows
+-  const pillowMat = new THREE.MeshPhysicalMaterial({ color: 0xf3e3c8, roughness: .97, sheen: .45, sheenRoughness: 1, specularIntensity: .12 });
++  const pillowMat = new THREE.MeshPhysicalMaterial({ color: 0xf3e3c8, bumpMap: fabricRelief(3,3), bumpScale: .0004, roughness: .97, sheen: .45, sheenRoughness: 1, specularIntensity: .12 });
+   sewnPillow(g,.63,.19,.44,pillowMat,[-.33,top+.115,-len/2+.30],[.23,.05,.025]);
+   sewnPillow(g,.62,.18,.43,pillowMat,[.34,top+.11,-len/2+.30],[.21,-.06,-.025]);
+-  sewnPillow(g,.41,.145,.30,new THREE.MeshPhysicalMaterial({map:knitTexture('#8e2a24','#efe0c4'),roughness:1,sheen:.35,specularIntensity:.1}),[.05,top+.225,-len/2+.48],[.48,.1,.05]);
++  sewnPillow(g,.41,.145,.30,new THREE.MeshPhysicalMaterial({map:knitTexture('#8e2a24','#efe0c4'),bumpMap:fabricRelief(2,2),bumpScale:.0005,roughness:1,sheen:.35,specularIntensity:.1}),[.05,top+.225,-len/2+.48],[.48,.1,.05]);
+ 
+   // postcard hidden under the duvet near the foot
+   const cardTex = canvasTex(512, 340, (c, W, H) => {
+@@ -101,7 +104,7 @@
+     noiseSpeckle(c, W, H, 3000, 0.06);
+   });
+   duvetTex.wrapS = duvetTex.wrapT = THREE.RepeatWrapping; duvetTex.repeat.set(2, 2);
+-  const duvetMat = new THREE.MeshPhysicalMaterial({ map: duvetTex, roughness: .96, sheen: .40, sheenRoughness: 1, specularIntensity: .12, side: THREE.DoubleSide });
++  const duvetMat = new THREE.MeshPhysicalMaterial({ map: duvetTex, bumpMap: fabricRelief(6,6), bumpScale: .00045, roughness: .96, sheen: .40, sheenRoughness: 1, specularIntensity: .12, side: THREE.DoubleSide });
+   const duvet = new THREE.Mesh(geo, duvetMat);
+   duvet.castShadow = true; duvet.receiveShadow = true;
+   duvet.position.set(0, 0, s0);
+--- a/src/tree.js
++++ b/src/tree.js
+@@ -26,6 +26,45 @@
+   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+   geometry.setIndex(indices); geometry.computeVertexNormals();
+   return geometry;
++}
++
++// A short fir branchlet: paired fine needles follow a curved central shoot.
++// It lies along the bough rather than pointing out as a long solid cone.
++function firSprigGeometry() {
++  const positions = [], indices = [], uvs = [];
++  function blade(root, tip, halfWidth) {
++    const direction = tip.clone().sub(root).normalize();
++    const side = new THREE.Vector3(-direction.y, direction.x, 0).multiplyScalar(halfWidth);
++    const middle = root.clone().lerp(tip, .46); middle.z += .002;
++    const start = positions.length / 3;
++    for (const p of [root, middle.clone().add(side), tip, middle.clone().sub(side)]) positions.push(...p.toArray());
++    uvs.push(.5,0,0,.46,.5,1,1,.46);
++    indices.push(start,start+1,start+2,start,start+2,start+3);
++  }
++  blade(new THREE.Vector3(0,0,0),new THREE.Vector3(0,.164,.006),.0018);
++  for (let row = 0; row < 7; row++) for (const sign of [-1,1]) {
++    const y = .012 + row * .018, spread = .038 - row * .0024;
++    blade(new THREE.Vector3(0,y,.004*Math.sin(row*.6)),
++      new THREE.Vector3(sign*spread,y+.032-row*.001,.008 + (row%2)*.002),.0035);
++  }
++  const geometry = new THREE.BufferGeometry();
++  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
++  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
++  geometry.setIndex(indices); geometry.computeVertexNormals();
++  return geometry;
++}
++
++function firSurfaceTexture(relief = false) {
++  const texture = canvasTex(256,256,(c,W,H) => {
++    c.fillStyle = relief ? '#727272' : '#102e22'; c.fillRect(0,0,W,H);
++    for (let i = 0; i < 390; i++) {
++      const x = (i*73.31)%W, y = (i*41.73)%H, lean = i%2 ? 1 : -1;
++      c.strokeStyle = relief ? (i%3 ? '#868686' : '#666666') : ['#183b2c','#204531','#153527'][i%3];
++      c.lineWidth = 1 + (i%3)*.25; c.beginPath(); c.moveTo(x,y);
++      c.lineTo(x+lean*(3+i%5),y+8+i%7); c.stroke();
++    }
++  }, { repeat:[5,2],srgb:!relief,aniso:8 });
++  return texture;
+ }
+ 
+ export function buildTree(room, fx) {
+@@ -52,12 +91,12 @@
+   mesh(new THREE.CylinderGeometry(.022, .09, H - .04, 10), branchMat, 0, (H - .04) / 2, 0, body);
+ 
+   // inner mass tiers
+-  const massMat = new THREE.MeshStandardMaterial({ color: 0x15392a, roughness: 0.95 });
++  const massMat = new THREE.MeshStandardMaterial({ map: firSurfaceTexture(), bumpMap: firSurfaceTexture(true), bumpScale: .003, roughness: .98 });
+   const tiers = 7;
+   for (let i = 0; i < tiers; i++) {
+     const h0 = Math.pow(i / tiers, 1.05) * H * .91 + .055;
+-    const r = radiusAt(h0) * .94, th = H / tiers * (1.40 - i * .035), phase = i * 1.19;
+-    const bough = new THREE.ConeGeometry(r, th, 40, 5, false), pos = bough.attributes.position;
++    const r = radiusAt(h0) * .82, th = H / tiers * (1.40 - i * .035), phase = i * 1.19;
++    const bough = new THREE.ConeGeometry(r, th, 40, 5, true), pos = bough.attributes.position;
+     for (let j = 0; j < pos.count; j++) {
+       const x = pos.getX(j), z = pos.getZ(j), radius = Math.hypot(x, z), t = THREE.MathUtils.clamp(pos.getY(j) / th + .5, 0, 1);
+       if (radius < 1e-6) continue;
+@@ -69,36 +108,39 @@
+     const c = mesh(bough, massMat, 0, h0 + th / 2, 0, body); c.name = 'cabin-fir-bough';
+   }
+ 
+-  // needle clusters — InstancedMesh, layered
+-  const needleGeo = new THREE.ConeGeometry(0.026, 0.24, 5, 1);
+-  needleGeo.scale(1, 1, 0.6);
+-  needleGeo.translate(0, 0.12, 0);
+-  const needleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.0, vertexColors: false });
+-  const N = 4200;
++  // Fine overlapping sprays form the visible surface; dark inset boughs only
++  // close small gaps. Preserve the old random placement stream for ornaments.
++  const needleGeo = firSprigGeometry();
++  const needleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .93, metalness: 0, side: THREE.DoubleSide });
++  const N = 2800;
+   const needles = new THREE.InstancedMesh(needleGeo, needleMat, N);
++  needles.name = 'cabin-fir-sprigs';
+   needles.castShadow = true; needles.receiveShadow = true;
+   const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+-  const colA = new THREE.Color(0x173b2a), colB = new THREE.Color(0x2e6045), colC = new THREE.Color(0x567651), col = new THREE.Color();
+-  const surface = []; // for ornament placement
+-  for (let i = 0; i < N; i++) {
++  const basis = new THREE.Matrix4(), across = new THREE.Vector3(), along = new THREE.Vector3(), normal = new THREE.Vector3();
++  const colA = new THREE.Color(0x143b2b), colB = new THREE.Color(0x2a5641), colC = new THREE.Color(0x41624d), col = new THREE.Color();
++  const surface = []; // ornament coordinates remain identical to Round 2
++  for (let i = 0; i < 4200; i++) {
+     const hRaw = Math.pow(rnd(), 0.8) * H * 0.96;
+-    // layered: compress into tiers
+-    const tierH = H / 9;
+-    const ti = Math.floor(hRaw / tierH);
+-    const local = (hRaw - ti * tierH) / tierH;
++    const tierH = H / 9, ti = Math.floor(hRaw / tierH), local = (hRaw - ti * tierH) / tierH;
+     const h = ti * tierH + local * tierH;
+-    const r = radiusAt(h) * rr(0.8, 1.0);
+-    const a = rnd() * Math.PI * 2;
+-    const p = new THREE.Vector3(Math.cos(a) * r * 0.81, h, Math.sin(a) * r * 0.81);
+-    const dir = new THREE.Vector3(Math.cos(a), -0.18 - local * 0.25 + rr(-0.12, 0.12), Math.sin(a)).normalize();
+-    q.setFromUnitVectors(up, dir);
+-    const len = (0.26 + r * 0.72) * rr(0.8, 1.2);
+-    s.set(1, len, 1);
+-    mtx.compose(p, q, s);
+-    needles.setMatrixAt(i, mtx);
+-    col.copy(colA).lerp(rnd() < 0.5 ? colB : colC, rnd() * 0.9);
+-    needles.setColorAt(i, col);
+-    if (local > 0.5 && h > 0.12) surface.push({ h, a, r: radiusAt(h) * 1.015 });
++    const r = radiusAt(h) * rr(.8,1), a = rnd() * Math.PI * 2;
++    const lean = rr(-.12,.12), variation = rr(.8,1.2);
++    col.copy(colA).lerp(rnd() < .5 ? colB : colC, rnd() * .85);
++    if (i < N) {
++      // Branchlets sit almost tangent to the drooping canopy; each individual
++      // needle is only 3–5 cm, avoiding a radial hedgehog silhouette.
++      const radius = radiusAt(h) * .925 + (r / Math.max(.0001,radiusAt(h)) - .8) * .10;
++      v.set(Math.cos(a)*radius,h,Math.sin(a)*radius);
++      across.set(-Math.sin(a),0,Math.cos(a));
++      along.set(Math.cos(a)*(.42+lean),-.91,Math.sin(a)*(.42+lean)).normalize();
++      normal.crossVectors(across,along).normalize();
++      basis.makeBasis(across,along,normal); q.setFromRotationMatrix(basis);
++      const scale = (.72 + .30 * Math.min(1,r/R)) * variation;
++      s.set(scale,scale,scale); mtx.compose(v,q,s);
++      needles.setMatrixAt(i,mtx); needles.setColorAt(i,col);
++    }
++    if (local > .5 && h > .12) surface.push({h,a,r:radiusAt(h)*1.015});
+   }
+   body.add(needles);
+ 
+--- a/src/gifts.js
++++ b/src/gifts.js
+@@ -5,6 +5,7 @@
+ import { createPlush } from './plush.js';
+ import { loadModelAsset } from './model-assets.js';
+ import { Batcher } from './batch.js';
++import { fabricRelief } from './cabin.js';
+ 
+ // 6 blind-box gifts, scattered naturally (not in a line) — spaced ≥1.3 m apart so opened toys never overlap a closed box
+ export const GIFT_DEFS = [
+@@ -80,8 +81,8 @@
+     const [w, h, dd] = d.size;
+     const hb = h * 0.82, th = 0.012;
+     const tex = plaidTexture(...d.plaid);
+-    const boxMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 });
+-    const ribMat = new THREE.MeshStandardMaterial({ color: d.ribbon, roughness: 0.32, metalness: 0.55, side: THREE.DoubleSide });
++    const boxMat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: fabricRelief(2,2), bumpScale: .00018, roughness: .86 });
++    const ribMat = new THREE.MeshPhysicalMaterial({ color: d.ribbon, bumpMap: fabricRelief(1,4), bumpScale: .00012, roughness: .62, metalness: 0, sheen: .42, sheenRoughness: .65, sheenColor: d.ribbon, specularIntensity: .28, side: THREE.DoubleSide });
+     const inner = new THREE.Group(); g.add(inner);
+     const body = new THREE.Group(); inner.add(body);
+     mesh(rbox(w, th, dd, 0.004), boxMat, 0, th / 2, 0, body);
+--- a/src/roseplanet.js
++++ b/src/roseplanet.js
+@@ -12,6 +12,15 @@
+ const ENTRY_PATH = [[2.45,3.90],[3.2,3.25],[3.95,2.45],[3.8,1.9]];
+ const ROSE_PATH = [[-1.05,.70],[-.60,.05],[-.60,-.95],[-.60,-1.9]];
+ const CAN_HOME = { x: 3.45, z: 1.22, yaw: -.35, lift: .10 };
++// Subtle long wood fibres, generated locally; the colour is supplied by each
++// timber material, so walls, chair and trim share grain without looking tiled.
++const woodPixels=new Uint8Array(128*64*4);
++for(let y=0;y<64;y++)for(let x=0;x<128;x++){
++  const i=(y*128+x)*4,grain=Math.sin(x*.49+Math.sin(y*.07)*.8)+.35*Math.sin(x*1.73+y*.013),value=242+Math.round(grain*7);
++  woodPixels[i]=woodPixels[i+1]=woodPixels[i+2]=value;woodPixels[i+3]=255;
++}
++const woodGrain=new THREE.DataTexture(woodPixels,128,64);woodGrain.colorSpace=THREE.SRGBColorSpace;
++woodGrain.wrapS=woodGrain.wrapT=THREE.RepeatWrapping;woodGrain.magFilter=THREE.LinearFilter;woodGrain.minFilter=THREE.LinearMipmapLinearFilter;woodGrain.generateMipmaps=true;woodGrain.needsUpdate=true;
+ 
+ // The navigation footprint follows the same local dome and prop positions as
+ // the diorama. It is independent of rendering, so walking can be verified in Node.
+@@ -88,6 +97,8 @@
+     terra: lam(0x986b4c), roof: lam(0x446f6b), black: lam(0x302e2c),
+     amber: new THREE.MeshBasicMaterial({ color: 0xffdb8d }),
+   };
++  for(const key of ['wood','darkWood','edge']){mat[key].map=woodGrain;mat[key].roughness=.91;}
++  mat.roof.roughness=.65;mat.roof.metalness=.16;
+   const add = (g, geo, material, x = 0, y = 0, z = 0, scale) => {
+     const m = new THREE.Mesh(geo, material); m.position.set(x, y, z);
+     if (scale) m.scale.set(...scale); g.add(m); return m;
+@@ -245,28 +256,31 @@
+   const leafGeo = new THREE.ShapeGeometry(leafShape, 10), leafMat = lam(0x4b874b, .08, { side: THREE.DoubleSide });
+   for (const [y,a] of [[.5,.8],[.77,-1.4],[1.02,2.3]]) { const l = add(rose, leafGeo, leafMat, 0, y, 0); l.rotation.set(.85,a,-.35); }
+   const bloom = new THREE.Group(); bloom.name='rose-bloom';bloom.position.y = 1.36;bloom.scale.set(1.22,1,1.22);rose.add(bloom);
+-  const petalMat = new THREE.MeshPhysicalMaterial({color:0xa91631,roughness:.70,sheen:.30,sheenColor:new THREE.Color(0xce5261),emissive:0x280109,emissiveIntensity:.13,side:THREE.DoubleSide});
++  const petalMat = new THREE.MeshPhysicalMaterial({color:0xa91631,vertexColors:true,roughness:.76,sheen:.28,sheenColor:new THREE.Color(0xce5261),emissive:0x280109,emissiveIntensity:.09,side:THREE.DoubleSide});
+   const innerPetalMat=petalMat.clone();innerPetalMat.color.set(0x8c1029);
+   // Each petal grows upwards from a narrow base and curls out at its rim.
+   // Three overlapping rings form a rose cup, rather than a flattened hemisphere.
+   const makePetal=(width,height,opening)=>{
+-    const verts=[],uvs=[],indices=[],rows=12,cols=14;
++    const verts=[],uvs=[],colors=[],indices=[],rows=12,cols=14;
+     for(let y=0;y<=rows;y++){const v=y/rows;for(let x=0;x<=cols;x++){
+       const u=(x/cols-.5)*Math.PI,edge=Math.sin(u);
+       const px=edge*width*Math.pow(v,.62);
+       const py=height*v-.055*edge*edge*v-.030*Math.pow(v,7);
+       const pz=.018+opening*Math.pow(v,1.55)+.065*(1-Math.cos(u))*v;
+       verts.push(px,py,pz);uvs.push(x/cols,v);
++      const shade=(.70+.42*THREE.MathUtils.smoothstep(v,.12,1))*(1-.025*Math.cos(u*5+v*9)*Math.sin(v*Math.PI));
++      colors.push(shade,shade*(.94+.06*v),shade*(.96+.04*v));
+       if(x<cols&&y<rows){const a=y*(cols+1)+x;indices.push(a,a+1,a+cols+1,a+1,a+cols+2,a+cols+1);}
+     }}
+-    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));g.setIndex(indices);g.computeVertexNormals();return g;
++    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();return g;
+   };
+   const petals=[];
+   for(const [count,width,height,opening,phase,y] of [[7,.16,.29,.19,0,-.055],[6,.125,.34,.115,.37,-.015],[5,.075,.35,.045,.71,0]]){
+     const geo=makePetal(width,height,opening);
+     for(let i=0;i<count;i++){const a=i/count*Math.PI*2+phase,p=add(bloom,geo,count===5?innerPetalMat:petalMat,0,y,0);p.rotation.y=a;p.userData={a,tilt:count===7?.15:.07};petals.push(p);}
+   }
+-  ball(bloom,innerPetalMat,0,.20,0,.045,.115,.045);
++  const roseCoreMat=innerPetalMat.clone();roseCoreMat.vertexColors=false;
++  ball(bloom,roseCoreMat,0,.20,0,.045,.115,.045);
+   for(let i=0;i<5;i++){const sepal=add(bloom,leafGeo,leafMat,0,-.08,0);sepal.scale.set(.26,.36,.35);sepal.rotation.set(1.9,i*Math.PI*2/5,0);}
+   const roseGlow=new THREE.PointLight(0xffb38e,.04*S*S,3*S,2);roseGlow.position.set(0,1.55,1.0);rose.add(roseGlow);
+   // A tall enough bell covers the bloom; the reveal lifts it like a tiny lantern.
+@@ -427,11 +441,22 @@
+   for(let i=0;i<100;i++){const a=i/100*Math.PI*2,r=rr(5.05,5.65),x=Math.cos(a)*r,z=Math.sin(a)*r;quat.setFromEuler(new THREE.Euler(rnd(),rnd()*6,rnd()));matrix.compose(new THREE.Vector3(x,topY(x,z)-.06,z),quat,new THREE.Vector3(rr(.13,.35),rr(.1,.27),rr(.12,.35)));rocks.setMatrixAt(i,matrix);rocks.setColorAt(i,color.set(i%4?0xbba382:0x6c8146));}root.add(rocks);
+   occluders.push(rocks);
+ 
+-  // Smooth, opaque cloud clusters preserve soft silhouettes without alpha sorting.
+-  const cloudRing=new THREE.Group();root.add(cloudRing);
+-  const cloudMat=lam(0xf8dfcf,.25);const puffs=new THREE.InstancedMesh(new THREE.SphereGeometry(1,20,14),cloudMat,96);
+-  const cloudTint=[0xffeee1,0xf3d7c9,0xead6df,0xffe4c9];
+-  for(let i=0;i<96;i++){const cluster=Math.floor(i/3),a=cluster/32*Math.PI*2+rr(-.055,.055),r=rr(6.1,7.35),s=rr(.46,.90);matrix.compose(new THREE.Vector3(Math.cos(a)*r,rr(-1.35,-.62),Math.sin(a)*r),quat.identity(),new THREE.Vector3(s*rr(1.2,1.6),s*rr(.65,.84),s));puffs.setMatrixAt(i,matrix);puffs.setColorAt(i,color.set(cloudTint[i%4]));}cloudRing.add(puffs);
++  // Six shallow cloud banks leave air between them. Deeply overlapping soft
++  // lobes form a thin layer, replacing the bright necklace of separate bubbles.
++  // Opaque surfaces keep stable depth ordering in the offline WebGL renderer.
++  const cloudRing=new THREE.Group();cloudRing.name='planet-cloud-banks';root.add(cloudRing);
++  const cloudMat=lam(0xb2b9bc,.018,{roughness:1});
++  const puffs=new THREE.InstancedMesh(new THREE.SphereGeometry(1,20,14),cloudMat,72);puffs.name='thin-cloud-banks';puffs.userData.bankCount=6;
++  const cloudTint=[0xd1d6d5,0xbfcdd1,0xd8d0cb,0xc8d1d6];
++  for(let i=0;i<72;i++){
++    const bank=Math.floor(i/12),t=(i%12)/11,a=(bank+.18)*Math.PI/3,envelope=Math.sin(t*Math.PI),along=(t-.5)*3.3;
++    const r=6.35+Math.sin(bank*2.7)*.12+Math.sin(t*Math.PI*2+bank)*.12;
++    const x=Math.cos(a)*r-Math.sin(a)*along,z=Math.sin(a)*r+Math.cos(a)*along;
++    const y=-1.12+Math.sin(bank*1.8)*.13+envelope*.10+Math.sin(i*2.4)*.035;
++    quat.setFromAxisAngle(new THREE.Vector3(0,1,0),-a-Math.PI/2);
++    matrix.compose(new THREE.Vector3(x,y,z),quat,new THREE.Vector3(.40+envelope*.40,.075+envelope*.12,.24+envelope*.25));
++    puffs.setMatrixAt(i,matrix);puffs.setColorAt(i,color.set(cloudTint[bank%4]));
++  }cloudRing.add(puffs);
+ 
+   const drawLabel=(ctx,w,h)=>{ctx.fillStyle='#e6d2a7';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#a48453';ctx.lineWidth=6;ctx.strokeRect(12,12,w-24,h-24);ctx.textAlign='center';ctx.fillStyle='#5f5037';ctx.font='500 50px Georgia';ctx.fillText('B · 612',w/2,78);ctx.font='28px serif';ctx.fillText(tr('依依的玫瑰星球'),w/2,135);};
+   const labelTex=canvasTex(512,192,drawLabel);
+--- a/src/story-characters.js
++++ b/src/story-characters.js
+@@ -15,6 +15,15 @@
+ }
+ const fabricNormal=new THREE.DataTexture(fabricPixels,64,64,THREE.RGBAFormat);
+ fabricNormal.wrapS=fabricNormal.wrapT=THREE.RepeatWrapping;fabricNormal.repeat.set(12,12);fabricNormal.needsUpdate=true;
++// Low-contrast woven colour, deterministic and shared by the jacket and scarf.
++// It contains no random speckles that could read as dirt on the light fabric.
++const wovenPixels=new Uint8Array(128*128*4);
++for(let y=0;y<128;y++)for(let x=0;x<128;x++){
++  const i=(y*128+x)*4,v=245+Math.round(6*Math.sin(x*Math.PI/4)*Math.sin(y*Math.PI/4)+4*Math.cos((x+y)*Math.PI/8));
++  wovenPixels[i]=wovenPixels[i+1]=wovenPixels[i+2]=v;wovenPixels[i+3]=255;
++}
++const wovenMap=new THREE.DataTexture(wovenPixels,128,128);wovenMap.colorSpace=THREE.SRGBColorSpace;
++wovenMap.wrapS=wovenMap.wrapT=THREE.RepeatWrapping;wovenMap.repeat.set(4,4);wovenMap.magFilter=THREE.LinearFilter;wovenMap.minFilter=THREE.LinearMipmapLinearFilter;wovenMap.generateMipmaps=true;wovenMap.needsUpdate=true;
+ const plush=(color,extra={})=>new THREE.MeshPhysicalMaterial({color,roughness:.96,metalness:0,sheen:.68,sheenColor:new THREE.Color(color).lerp(new THREE.Color(0xffffff),.16),sheenRoughness:.92,specularIntensity:.12,normalMap:fabricNormal,normalScale:new THREE.Vector2(.14,.14),...extra});
+ const thread=color=>new THREE.MeshStandardMaterial({color,roughness:1,metalness:0});
+ function add(g,geo,mat,p=[0,0,0],s=[1,1,1]){const m=new THREE.Mesh(geo,mat);m.position.set(...p);m.scale.set(...s);g.add(m);return m;}
+@@ -161,11 +170,21 @@
+ export function createPrince(){
+   const g=new THREE.Group();g.name='little-prince';
+   const skin=plush(0xf1d7b6),green=plush(0x6c8855),lightGreen=plush(0x91a772),gold=plush(0xe3bd58),hair=plush(0xdbb359),hairLight=plush(0xe6c575),boot=plush(0x8b7156),cream=plush(0xf1dec0),dark=thread(0x342b27),seam=thread(0xab936c),greenThread=thread(0x526d43),yellowThread=thread(0xcaa24a),browThread=thread(0xa98a55),smileThread=thread(0x805c4b),hemThread=thread(0xd2ad53);
++  green.map=lightGreen.map=gold.map=wovenMap;
++  hair.name='prince-felt-hair';
++  const garment=plush(0xffffff,{vertexColors:true,map:wovenMap,sheenColor:green.sheenColor.clone()});
++  garment.name='prince-jacket-and-trousers';
++  const jacketColor=green.color.clone(),trouserColor=new THREE.Color(0x596b53),garmentColor=new THREE.Color();
+   // Rounded one-piece stuffed suit: short limbs and a compact huggable body.
+   const body=sculpt('plush-prince-body-r1',[[0,.660,0,.195,.268,.135]],
+     [[[-.148,.815,0],[-.245,.545,.045],.067,.055],[[.148,.815,0],[.245,.545,.045],.067,.055],[[-.087,.433,0],[-.105,.173,.022],.072,.059],[[.087,.433,0],[.105,.173,.022],.072,.059]],
+     [[-.32,.105,-.175],[.32,.95,.18]]);
+-  add(g,body,green);
++  const dressedBody=body.clone(),bodyColors=[];
++  for(let i=0;i<dressedBody.attributes.position.count;i++){
++    const y=dressedBody.attributes.position.getY(i),jacket=THREE.MathUtils.smoothstep(y,.418,.470);
++    garmentColor.copy(trouserColor).lerp(jacketColor,jacket).toArray(bodyColors,i*3);
++  }
++  dressedBody.setAttribute('color',new THREE.Float32BufferAttribute(bodyColors,3));add(g,dressedBody,garment);
+   // A lightly flared, stuffed jacket hem gives the prince a readable little
+   // coat instead of a straight all-in-one suit. Its closed rolled edge and
+   // centre-front notch remain soft; the shorter visible trousers still meet
+@@ -213,14 +232,24 @@
+   // A continuous scalloped hairline backs every fringe. The broad locks are
+   // shallow overlapping felt, embedded into the cap at both ends, so adjacent
+   // pieces no longer read as separate blocks with pointed gaps.
+-  const capGeo=new THREE.SphereGeometry(1,64,36,0,Math.PI*2,0,Math.PI*.62),cp=capGeo.attributes.position;
++  const hairRX=.253,hairRY=.244,hairRZ=.229,hairCY=1.155,hairCZ=-.003;
++  const capGeo=new THREE.SphereGeometry(1,96,36,0,Math.PI*2,0,Math.PI*.62),cp=capGeo.attributes.position;
+   for(let i=0;i<cp.count;i++){
+     const x=cp.getX(i),y=cp.getY(i),z=cp.getZ(i),phi=Math.atan2(z,x),front=Math.max(0,Math.sin(phi));
+     const end=1.91-.65*front*front+front*front*(.045*Math.sin(phi*5+.2)+.025*Math.sin(phi*3-1.1));
+     const theta=Math.acos(Math.min(1,Math.max(-1,y)))/(Math.PI*.62)*end;
+     const ridge=.0035*Math.pow(Math.max(0,Math.cos(phi*7+theta*1.2)),6)*Math.sin(theta)**2;
+-    cp.setXYZ(i,Math.cos(phi)*Math.sin(theta)*(.249+ridge),Math.cos(theta)*(.239+ridge),Math.sin(phi)*Math.sin(theta)*(.222+ridge));
+-  }capGeo.computeVertexNormals();add(g,capGeo,hair,[0,1.155,-.005]);
++    cp.setXYZ(i,Math.cos(phi)*Math.sin(theta)*(hairRX+ridge),Math.cos(theta)*(hairRY+ridge),Math.sin(phi)*Math.sin(theta)*(hairRZ+ridge));
++  }capGeo.computeVertexNormals();add(g,capGeo,hair,[0,hairCY,hairCZ]);
++  // Roll the open edge inwards, while keeping its visible rim outside the face.
++  // This replaces the coincident cap/skin triangles that produced a jagged edge.
++  const hairline=[];
++  for(let i=0;i<=96;i++){
++    const vertex=36*(96+1)+i;
++    hairline.push(new THREE.Vector3(cp.getX(vertex),cp.getY(vertex)+hairCY,cp.getZ(vertex)+hairCZ));
++  }
++  const hairlineCurve=new THREE.CatmullRomCurve3(hairline.slice(0,-1),true,'centripetal');
++  add(g,new THREE.TubeGeometry(hairlineCurve,192,.0022,6,true),hair);
+   const locks=[
+     [[[-.178,1.308,.080],[-.196,1.274,.116],[-.196,1.222,.133],[-.181,1.191,.137]],.030,hair],
+     [[[-.121,1.353,.078],[-.142,1.316,.140],[-.133,1.259,.183],[-.105,1.219,.194]],.037,hairLight],
+@@ -230,7 +259,7 @@
+     [[[.163,1.318,.061],[.190,1.285,.103],[.202,1.235,.115],[.196,1.204,.120]],.027,hairLight],
+   ];
+   for(const[points,width]of locks){
+-    const fitted=points.map(([x,y],i)=>[x,y,.222*Math.sqrt(Math.max(0,1-(x/.249)**2-((y-1.155)/.239)**2))-.005+(i===0||i===points.length-1?-.003:.001)]);
++    const fitted=points.map(([x,y],i)=>[x,y,hairRZ*Math.sqrt(Math.max(0,1-(x/hairRX)**2-((y-hairCY)/hairRY)**2))+hairCZ+(i===0||i===points.length-1?-.003:.001)]);
+     paddedLock(g,hair,fitted,width*1.10,.006);
+   }
+   // One swept tuft grows out of the cap; its broad middle overlaps the crown.
+@@ -249,12 +278,12 @@
+     stitch(g,yellowThread,[[.006,y+.004,p[2]+.004],[.014,y-.004,p[2]+.004]],.0009);
+   }
+   const belt=add(g,new THREE.CylinderGeometry(.191,.194,.042,40,1,true),gold,[0,.618,0],[1,1,.70]);
+-  const scarfMat=plush(0xe6c15e,{side:THREE.DoubleSide});
++  const scarfMat=plush(0xe6c15e,{side:THREE.DoubleSide,map:wovenMap});
+   add(g,new THREE.CylinderGeometry(.096,.099,.066,40,1,true),scarfMat,[0,.944,0],[1,1,.86]);ball(g,scarfMat,[-.082,.937,.025],[.035,.039,.031]);
+   for(const dy of[-.024,.024]){const hem=[];for(let i=0;i<=40;i++){const a=i/40*Math.PI*2,r=dy<0?.099:.097;hem.push([Math.sin(a)*r,.944+dy,Math.cos(a)*r*.86]);}stitch(g,hemThread,hem,.0012);}
+   curvedRibbon(g,scarfMat,[[-.09,.949,-.014],[-.21,.985,-.045],[-.37,.983,-.056],[-.49,1.040,-.036],[-.60,1.028,-.005]],.092,hemThread);
+   curvedRibbon(g,scarfMat,[[-.09,.924,-.008],[-.19,.913,-.049],[-.29,.957,-.070],[-.36,.944,-.074]],.057,hemThread);
+-  g.userData.height=1.446;g.userData.style='soft-plush';finish(g);return addShortPile(g,new Set([green,lightGreen,gold,hair,hairLight,boot,scarfMat]),{seed:1605,length:.0075});
++  g.userData.height=1.446;g.userData.style='soft-plush';finish(g);return addShortPile(g,new Set([garment,green,lightGreen,gold,hair,hairLight,boot,scarfMat]),{seed:1605,length:.0075,exclude:p=>p.y>1.08&&p.y<1.27&&p.z>.08});
+ }
+ 
+ function softEar(g,mat,inner,side){
+--- a/src/roof.js
++++ b/src/roof.js
+@@ -50,7 +50,11 @@
+   B.add(new THREE.BoxGeometry(DOME.len, 0.06, 0.08), M.copperDark, [cx, FY + 0.03, cz + R - 0.12]);
+ 
+   // ---- raised planter beds along both sides ----
+-  const soilMat = new THREE.MeshStandardMaterial({ color: 0x30271e, roughness: 1 });
++  const soilTexture = canvasTex(128, 128, (c, w, h) => {
++    c.fillStyle = '#45372a'; c.fillRect(0, 0, w, h);
++    for (let i = 0; i < 1700; i++) { const v = 35 + Math.random() * 50; c.fillStyle = `rgb(${v},${v * .80},${v * .61})`; c.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
++  }); soilTexture.wrapS = soilTexture.wrapT = THREE.RepeatWrapping; soilTexture.repeat.set(5, 2);
++  const soilMat = new THREE.MeshStandardMaterial({ map: soilTexture, color: 0xb5a597, roughness: 1 });
+   const mtx = new THREE.Matrix4(), col = new THREE.Color();
+   const beds = [];
+   for (const side of [-1, 1]) {
+--- a/src/roof-botany.js
++++ b/src/roof-botany.js
+@@ -1,6 +1,6 @@
+ import * as THREE from 'three';
+ import { Batcher } from './batch.js';
+-import { rnd, rr } from './util.js';
++import { rnd, rr, canvasTex } from './util.js';
+ 
+ const UP = new THREE.Vector3(0, 1, 0);
+ const V = (x, y, z) => new THREE.Vector3(x, y, z);
+@@ -17,7 +17,7 @@
+     width = Math.max(.006, width);
+     for (let i = 0; i <= cols; i++) {
+       const s = i / cols * 2 - 1;
+-      positions.push(s * width, t, Math.sin(t * Math.PI) * (.11 + s * s * .10) - .13 * t * t);
++      positions.push(s * width, t, Math.sin(t * Math.PI) * (.14 + s * s * .16) - .19 * t * t);
+       uv.push(i / cols, t);
+     }
+   }
+@@ -63,8 +63,14 @@
+   const wood = new THREE.MeshStandardMaterial({ color: 0x73654d, roughness: .95 });
+   const vein = new THREE.MeshStandardMaterial({ color: 0xabc2af, roughness: 1 });
+   const pollen = new THREE.MeshStandardMaterial({ color: 0xcfb76d, roughness: .8 });
+-  const potMat = new THREE.MeshStandardMaterial({ color: 0xabc0b4, roughness: .65, metalness: .03 });
+-  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .88, side: THREE.DoubleSide });
++  const potMat = new THREE.MeshPhysicalMaterial({ color: 0xb9c9bd, roughness: .47, metalness: 0, clearcoat: .18, clearcoatRoughness: .48 });
++  const leafTexture = canvasTex(128, 256, (c, w, h) => {
++    c.fillStyle = '#dce3db'; c.fillRect(0, 0, w, h);
++    c.strokeStyle = '#bac8ba'; c.lineWidth = 1;
++    for (let n = 1; n < 10; n++) for (const side of [-1, 1]) { c.beginPath(); c.moveTo(w / 2, n * 23); c.quadraticCurveTo(w / 2 + side * 20, n * 23 - 10, w / 2 + side * 55, n * 23 - 25); c.stroke(); }
++    c.strokeStyle = '#edf0e5'; c.lineWidth = 2; c.beginPath(); c.moveTo(w / 2, 0); c.lineTo(w / 2, h); c.stroke();
++  });
++  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: leafTexture, roughness: .87, side: THREE.DoubleSide });
+   const petalMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95, side: THREE.DoubleSide });
+   const sets = Object.fromEntries(['eucalyptus', 'rosemary', 'holly', 'basal', 'petal'].map(kind => [kind, instanceSet(leafGeometry(kind), kind === 'petal' ? petalMat : leafMat)]));
+   const berries = instanceSet(new THREE.SphereGeometry(1, 10, 7), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .45 }));
+@@ -187,8 +193,13 @@
+ export function buildWinterFir(tree, { height = 2.55, radius = .95 } = {}) {
+   const B = new Batcher(), scaleY = height / 2.55;
+   const bark = new THREE.MeshStandardMaterial({ color: 0x5f4b32, roughness: .95 });
+-  const colors = [0x214e44, 0x2b6050, 0x376c58];
+-  const foliage = colors.map(color => new THREE.MeshStandardMaterial({ color, roughness: .95 }));
++  const colors = [0x2b5546, 0x315e4b, 0x3a6852];
++  const firTexture = canvasTex(256, 256, (c, w, h) => {
++    c.fillStyle = '#becabc'; c.fillRect(0, 0, w, h);
++    for (let n = 0; n < 1800; n++) { const x = rnd() * w, y = rnd() * h; c.strokeStyle = n % 3 ? 'rgba(30,61,42,.12)' : 'rgba(239,247,219,.18)'; c.lineWidth = .6; c.beginPath(); c.moveTo(x, y); c.lineTo(x + rr(-5, 5), y - rr(3, 11)); c.stroke(); }
++  });
++  firTexture.wrapS = firTexture.wrapT = THREE.RepeatWrapping; firTexture.repeat.set(4, 2);
++  const foliage = colors.map(color => new THREE.MeshStandardMaterial({ color, map: firTexture, roughness: 1 }));
+   const needles = instanceSet(new THREE.ConeGeometry(.011, .125, 4).translate(0, .0625, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95 }));
+   const tiers = [.65, .98, 1.30, 1.62, 1.93, 2.20].map((y, i) => ({
+     y: y * scaleY, h: [.64, .60, .56, .51, .43, .35][i] * scaleY,
+--- a/src/ship.js
++++ b/src/ship.js
+@@ -16,7 +16,7 @@
+       let x = (y / 64) % 2 ? -40 : 0;
+       while (x < w) {
+         const pw = 80 + Math.random() * 140;
+-        const v = Math.random() * 30 - 15;
++        const v = Math.random() * 18 - 9;
+         g.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 235 : 0},${v > 0 ? 200 : 0},${Math.abs(v) / 260})`;
+         g.fillRect(x, y, pw, 64);
+         g.fillStyle = 'rgba(30,18,8,0.55)'; g.fillRect(x, y, 2, 64);
+@@ -45,7 +45,7 @@
+   hullTex.wrapS = hullTex.wrapT = THREE.RepeatWrapping;
+   const hull = new THREE.MeshStandardMaterial({ map: hullTex, roughness: 0.62, metalness: 0.55 });
+   const hullDark = new THREE.MeshStandardMaterial({ map: hullTexture('#6e5038'), roughness: 0.55, metalness: 0.65 });
+-  const armor = new THREE.MeshStandardMaterial({ map: hullTexture('#c39a6c'), roughness: 0.5, metalness: 0.6, flatShading: true });
++  const armor = new THREE.MeshStandardMaterial({ map: hullTexture('#c39a6c'), roughness: 0.57, metalness: 0.48, flatShading: true });
+   const steel = new THREE.MeshStandardMaterial({ color: 0x1b1916, roughness: 0.45, metalness: 0.85 });
+   const copper = new THREE.MeshStandardMaterial({ color: 0xc8956a, roughness: 0.32, metalness: 0.9 });
+   const copperDark = new THREE.MeshStandardMaterial({ color: 0x6e472d, roughness: 0.4, metalness: 0.85 });

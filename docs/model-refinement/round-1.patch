@@ -1,0 +1,443 @@
+--- a/src/plush.js
++++ b/src/plush.js
+@@ -329,17 +329,18 @@
+   // Rounded, padded A-line cloth body. No narrow waist or cylindrical toy arms.
+   const bodySdf=(x,y,z)=>{
+     const t=THREE.MathUtils.clamp((y-.06)/.18,0,1);
+-    let d=superEllipsoid(x,y-.14,z,.112-.035*t,.095,.071,3.1);
++    // A gently widening hem reads as the classic dress rather than a box.
++    let d=superEllipsoid(x,y-.144,z,.118-.043*t,.096,.071,2.8);
+     for(const side of [-1,1]) {
+-      const xx=x-side*.101, yy=y-.184, a=side*.62;
++      const xx=x-side*.097, yy=y-.187, a=side*.62;
+       d=smoothMin(d,ellipsoid(xx*Math.cos(a)+yy*Math.sin(a),-xx*Math.sin(a)+yy*Math.cos(a),z,.031,.039,.035),.024);
+     }
+     return d;
+   };
+-  mesh(root,sculpt(`miffy-dress-v4`,bodySdf,[0,.14,0],.30,82),orange);
++  mesh(root,sculpt('miffy-dress-five-pass-r1',bodySdf,[0,.14,0],.30,82),orange);
+   for(const s of [-1,1]) {
+     ball(root,white,[s*.052,.035,.015],[.047,.036,.055]);
+-    ball(root,white,[s*.126,.162,.008],[.031,.029,.031],[0,0,s*.68]);
++    ball(root,white,[s*.124,.166,.008],[.031,.029,.031],[0,0,s*.68]);
+   }
+   // A soft neck insert closes the cloth joint; the face stays unobstructed.
+   ball(root,white,[0,.227,-.005],[.050,.026,.056]);
+@@ -373,12 +374,12 @@
+     let d=ellipsoid(x,y-.126,z,.111,.121,.086);
+     for(const s of [-1,1]) {
+       d=smoothMin(d,ellipsoid(x-s*.061,y-.042,z-.043,.052,.042,.063),.016);
+-      const xx=x-s*.115, yy=y-.157, a=s*.36;
+-      d=smoothMin(d,ellipsoid(xx*Math.cos(a)+yy*Math.sin(a),-xx*Math.sin(a)+yy*Math.cos(a),z+.003,.040,.060,.042),.024);
++      const xx=x-s*.107, yy=y-.153, a=s*.28;
++      d=smoothMin(d,ellipsoid(xx*Math.cos(a)+yy*Math.sin(a),-xx*Math.sin(a)+yy*Math.cos(a),z+.003,.039,.058,.042),.024);
+     }
+     return d;
+   };
+-  const bodySkin=mesh(root,sculpt('rilakkuma-body-v5',bodySdf,[0,.13,0],.37,96),brown);
++  const bodySkin=mesh(root,sculpt('rilakkuma-body-five-pass-r1',bodySdf,[0,.13,0],.37,96),brown);
+   bodySkin.userData.pileDensity=1.3;bodySkin.userData.pileLength=1.25;
+   bodySkin.userData.pileMask=p=>p.z>0&&((p.x/.070)**2+((p.y-.127)/.071)**2<1||(Math.abs(Math.abs(p.x)-.061)<.032&&Math.abs(p.y-.035)<.027));
+   ovalPatch(root,bodySdf,fabric(0xeee1bf,true),0,.127,.0697,.0695,0,.0008);
+@@ -405,14 +406,14 @@
+   // head and short pear-shaped belly retain a soft neck, with one continuous
+   // skin surface so the face cannot read as an attached barn-owl heart mask.
+   const bodySdf=(x,y,z)=>{
+-    let d=ellipsoid(x,y-.105,z,.136,.115,.112);
+-    d=smoothMin(d,ellipsoid(x,y+.067,z-.001,.146,.127,.108),.017);
++    let d=ellipsoid(x,y-.105,z,.142,.115,.112);
++    d=smoothMin(d,ellipsoid(x,y+.067,z-.001,.146,.127,.108),.024);
+     const sockets=.0080*Math.exp(-(((Math.abs(x)-.052)/.028)**2+((y-.105)/.031)**2));
+     const brow=.0045*Math.exp(-(((Math.abs(x)-.035)/.040)**2+((y-.139)/.022)**2));
+     return d+(sockets-brow)*THREE.MathUtils.smoothstep(z,.035,.080);
+   };
+   const head=group(root,[0,.204,0]);toy.head=head;
+-  const skinGeometry=sculpt('snowy-owl-reference-v12',bodySdf,[0,.010,0],.47,84);
++  const skinGeometry=sculpt('snowy-owl-five-pass-r1',bodySdf,[0,.010,0],.47,84);
+   if(!skinGeometry.hasAttribute('color')) {
+     const p=skinGeometry.attributes.position,colors=new Float32Array(p.count*3),color=new THREE.Color();
+     for(let i=0;i<p.count;i++)owlDye(p.getX(i),p.getY(i),p.getZ(i),color).toArray(colors,i*3);
+@@ -430,7 +431,7 @@
+   mesh(head,sculpt('owl-beak-reference-v12',beakSdf,[0,.070,bz+.005],.070,36),fabric(0x35372f,true)).castShadow=false;
+   const ivory=owlCloth('owl-wing-cloth',0xf3f0e5);
+   for(const side of [-1,1]) {
+-    const wingRoot=group(head,[side*.139,-.045,-.001]);wingRoot.rotation.set(-.09,-side*.25,side*.16);
++    const wingRoot=group(head,[side*.136,-.039,-.005]);wingRoot.rotation.set(-.09,-side*.25,side*.12);
+     const wingSdf=(x,y,z)=>{
+       let d=ellipsoid(x,y,z,.044,.075,.037);
+       for(let i=0;i<3;i++)d=smoothMin(d,ellipsoid(x-(i-1)*.013,y+.034+i*.007,z-.025,.016,.040-i*.003,.017),.009);
+--- a/src/boy.js
++++ b/src/boy.js
+@@ -66,7 +66,9 @@
+ const headRY = .148;
+ function faceRadius(y) {
+   const lower = Math.max(0, -y / headRY);
+-  return { x: .126 * (1 - .18 * lower ** 1.35), z: .110 * (1 - .07 * lower ** 1.4) };
++  // Preserve the young-adult head height while giving the jaw a softer oval
++  // profile; the previous aggressive taper became a pointed chin up close.
++  return { x: .126 * (1 - .11 * lower ** 1.35), z: .110 * (1 - .045 * lower ** 1.4) };
+ }
+ function faceRelief(x, y) {
+   const cheeks = .0032 * Math.exp(-(((Math.abs(x) - .066) / .035) ** 2 + ((y + .030) / .038) ** 2));
+--- a/src/cabin.js
++++ b/src/cabin.js
+@@ -536,7 +536,7 @@
+   // Handmade cocoa service: glazed ceramic, embroidered coaster and warm steam.
+   const coasterMat = new THREE.MeshStandardMaterial({ map: knitTexture('#d7bd8d'), roughness: 1 });
+   mesh(new THREE.CylinderGeometry(0.105, 0.107, 0.007, 40), coasterMat, 3.35, top + 0.029, -0.55, room);
+-  const mug = new THREE.Group(); mug.position.set(3.35, top + 0.033, -0.55); mug.scale.setScalar(1.35); mug.rotation.y = 0.4; room.add(mug);
++  const mug = new THREE.Group(); mug.name = 'cabin-cocoa-mug'; mug.position.set(3.35, top + 0.033, -0.55); mug.scale.setScalar(1.45); mug.rotation.y = 0.4; room.add(mug);
+   const mugMat = new THREE.MeshStandardMaterial({ color: 0x963744, roughness: 0.28 });
+   // Turned pottery profile: rounded foot, gently swelling wall, a rolled lip,
+   // and an inner wall that continues all the way into the closed cup bottom.
+@@ -741,9 +741,9 @@
+   B.add(cushionGeometry(1.5,.20,.62,.027),M.fabricDark,[sx,.66,sz+.3],backTilt);
+   B.add(cushionPiping(1.5,.62,.088),upholsteryWelt,[sx,.66,sz+.3],backTilt);
+   for (const s of [-1, 1]) {
+-    B.add(rbox(0.14, 0.42, 0.85, 0.05), M.walnut, [sx + s * 0.82, 0.48, sz]);
+-    B.add(rbox(0.16, 0.04, 0.88, 0.019, 4), M.walnutLight, [sx + s * 0.82, 0.7, sz]);
+-    for(const y of [.36,.59])B.add(new THREE.CylinderGeometry(.009,.009,.004,10),M.copper,[sx+s*.82,y,sz-.426],[Math.PI/2,0,0]);
++    B.add(rbox(.11, .36, .85, .043), M.walnut, [sx + s * .82, .45, sz]);
++    B.add(rbox(.145, .04, .88, .019, 4), M.walnutLight, [sx + s * .82, .65, sz]);
++    for(const y of [.35,.56])B.add(new THREE.CylinderGeometry(.009,.009,.004,10),M.copper,[sx+s*.82,y,sz-.426],[Math.PI/2,0,0]);
+   }
+   for (const [lx, lz] of [[-0.8, -0.35], [0.8, -0.35], [-0.8, 0.35], [0.8, 0.35]]) B.add(new THREE.CylinderGeometry(0.025, 0.02, 0.08, 10), M.copper, [sx + lx, 0.04, sz + lz]);
+   // throw pillow + knit blanket
+--- a/src/bed.js
++++ b/src/bed.js
+@@ -41,7 +41,11 @@
+   mesh(rbox(w, 0.2, len, 0.07, 3), new THREE.MeshStandardMaterial({ color: 0xe9dcc6, roughness: 0.95 }), 0, 0.5, 0, g);
+   // headboard (window side, -z)
+   mesh(rbox(w + 0.14, 1.1, 0.1, 0.04), M.copperDark, 0, 0.75, -len / 2 - 0.08, g);
+-  for (let i = 0; i < 3; i++) mesh(rbox(w / 3 - 0.06, 0.55, 0.08, 0.05, 3), new THREE.MeshStandardMaterial({ map: knitTexture('#cdb08a'), roughness: 1 }), -w / 3 + i * w / 3, 0.92, -len / 2 - 0.02, g);
++  const headboardLinen = new THREE.MeshStandardMaterial({ map: knitTexture('#cdb08a'), roughness: 1 });
++  for (let i = 0; i < 3; i++) {
++    const pad = sewnPillow(g, w / 3 - .055, .105, .56, headboardLinen, [-w / 3 + i * w / 3, .92, -len / 2 - .012], [Math.PI / 2, 0, 0]);
++    pad.name = 'bed-soft-headboard';
++  }
+   // pillows
+   const pillowMat = new THREE.MeshPhysicalMaterial({ color: 0xf3e3c8, roughness: .97, sheen: .45, sheenRoughness: 1, specularIntensity: .12 });
+   sewnPillow(g,.63,.19,.44,pillowMat,[-.33,top+.115,-len/2+.30],[.23,.05,.025]);
+--- a/src/tree.js
++++ b/src/tree.js
+@@ -51,12 +51,20 @@
+ 
+   // inner mass tiers
+   const massMat = new THREE.MeshStandardMaterial({ color: 0x15392a, roughness: 0.95 });
+-  const tiers = 9;
++  const tiers = 7;
+   for (let i = 0; i < tiers; i++) {
+-    const h0 = (i / tiers) * H * 0.92 + 0.05;
+-    const r = radiusAt(h0) * 0.9, th = H / tiers * 1.55;
+-    const c = mesh(new THREE.ConeGeometry(r, th, 24, 1, true), massMat, 0, h0 + th / 2, 0, body);
+-    c.rotation.y = rnd() * 6;
++    const h0 = Math.pow(i / tiers, 1.05) * H * .91 + .055;
++    const r = radiusAt(h0) * .94, th = H / tiers * (1.40 - i * .035), phase = i * 1.19;
++    const bough = new THREE.ConeGeometry(r, th, 40, 5, false), pos = bough.attributes.position;
++    for (let j = 0; j < pos.count; j++) {
++      const x = pos.getX(j), z = pos.getZ(j), radius = Math.hypot(x, z), t = THREE.MathUtils.clamp(pos.getY(j) / th + .5, 0, 1);
++      if (radius < 1e-6) continue;
++      const a = Math.atan2(z, x), scallop = 1 + .045 * Math.cos(a * (11 - i) + phase);
++      const curved = Math.pow(Math.max(.0001, 1 - t), .78) / Math.max(.0001, 1 - t);
++      pos.setXYZ(j, x * scallop * curved, pos.getY(j) - .018 * Math.cos(a * (11 - i) + phase) * (1 - t) ** 2, z * scallop * curved);
++    }
++    bough.computeVertexNormals();
++    const c = mesh(bough, massMat, 0, h0 + th / 2, 0, body); c.name = 'cabin-fir-bough';
+   }
+ 
+   // needle clusters — InstancedMesh, layered
+@@ -79,7 +87,7 @@
+     const h = ti * tierH + local * tierH;
+     const r = radiusAt(h) * rr(0.8, 1.0);
+     const a = rnd() * Math.PI * 2;
+-    const p = new THREE.Vector3(Math.cos(a) * r * 0.78, h, Math.sin(a) * r * 0.78);
++    const p = new THREE.Vector3(Math.cos(a) * r * 0.81, h, Math.sin(a) * r * 0.81);
+     const dir = new THREE.Vector3(Math.cos(a), -0.18 - local * 0.25 + rr(-0.12, 0.12), Math.sin(a)).normalize();
+     q.setFromUnitVectors(up, dir);
+     const len = (0.26 + r * 0.72) * rr(0.8, 1.2);
+--- a/src/gifts.js
++++ b/src/gifts.js
+@@ -17,6 +17,24 @@
+ 
+ export const gifts = [];
+ const T_POP = 0.14; // moment the lid pops and the effects fire
++
++function foldedBowRibbon(points, width) {
++  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
++  const positions = [], uvs = [], indices = [], segments = 36;
++  for (let i = 0; i <= segments; i++) {
++    const t = i / segments, p = curve.getPoint(t);
++    const across = new THREE.Vector3(.16 * Math.sin(t * Math.PI * 2), .12 * Math.sin(t * Math.PI), 1).normalize();
++    const half = width * (.37 + .13 * Math.sin(t * Math.PI));
++    for (const side of [-1, 1]) positions.push(...p.clone().addScaledVector(across, side * half).toArray());
++    uvs.push(0, t, 1, t);
++    if (i < segments) { const a = i * 2; indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
++  }
++  const geometry = new THREE.BufferGeometry();
++  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
++  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
++  geometry.setIndex(indices); geometry.computeVertexNormals();
++  return geometry;
++}
+ 
+ export function buildGifts(scene, fx, manifest = {}) {
+   srand(9090);
+@@ -28,7 +46,7 @@
+     const hb = h * 0.82, th = 0.012;
+     const tex = plaidTexture(...d.plaid);
+     const boxMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 });
+-    const ribMat = new THREE.MeshStandardMaterial({ color: d.ribbon, roughness: 0.32, metalness: 0.55 });
++    const ribMat = new THREE.MeshStandardMaterial({ color: d.ribbon, roughness: 0.32, metalness: 0.55, side: THREE.DoubleSide });
+     const inner = new THREE.Group(); g.add(inner);
+     const body = new THREE.Group(); inner.add(body);
+     mesh(rbox(w, th, dd, 0.004), boxMat, 0, th / 2, 0, body);
+@@ -52,15 +70,17 @@
+     glow.position.y = hb * 0.5; glow.scale.setScalar(0.001); inner.add(glow);
+     // lid with ribbon bands and a creased bow
+     const lid = new THREE.Group(); lid.position.y = hb; inner.add(lid);
+-    mesh(rbox(w + 0.025, h * 0.2, dd + 0.025, 0.012), boxMat, 0, h * 0.09, 0, lid);
+-    mesh(new THREE.BoxGeometry(w + 0.03, h * 0.2 + 0.006, 0.045), ribMat, 0, h * 0.09, 0, lid);
+-    mesh(new THREE.BoxGeometry(0.045, h * 0.2 + 0.006, dd + 0.03), ribMat, 0, h * 0.09, 0, lid);
+-    const loopGeo = new THREE.TorusGeometry(0.055, 0.016, 10, 24); loopGeo.scale(1, 0.62, 0.5);
++    const lidHeight = Math.min(.052, h * .16), lidTop = lidHeight - .003;
++    mesh(rbox(w + .022, lidHeight, dd + .022, .008), boxMat, 0, lidHeight / 2 - .003, 0, lid);
++    mesh(new THREE.BoxGeometry(w + .026, lidHeight + .004, .039), ribMat, 0, lidHeight / 2 - .003, 0, lid);
++    mesh(new THREE.BoxGeometry(.039, lidHeight + .004, dd + .026), ribMat, 0, lidHeight / 2 - .003, 0, lid);
++    const span = Math.min(w, dd) * .29;
+     for (const s of [-1, 1]) {
+-      const l = mesh(loopGeo, ribMat, s * 0.055, h * 0.2 + 0.04, 0, lid); l.rotation.set(0, 0, s * 0.45);
+-      const tail = mesh(new THREE.BoxGeometry(0.03, 0.006, 0.1), ribMat, s * 0.03, h * 0.19 + 0.008, s * 0.05, lid); tail.rotation.set(0.25 * s, s * 0.5, 0);
+-    }
+-    mesh(new THREE.SphereGeometry(0.024, 12, 10), ribMat, 0, h * 0.2 + 0.03, 0, lid);
++      const loop = foldedBowRibbon([[0, 0, 0], [s * span * .38, span * .46, -.006], [s * span * .90, span * .57, 0], [s * span, span * .28, .006], [s * span * .58, span * .08, .010], [0, 0, 0]], .034);
++      const l = mesh(loop, ribMat, 0, lidTop + .012, 0, lid); l.name = 'gift-folded-bow';
++      const tail = mesh(rbox(.026, .003, dd * .34, .001), ribMat, s * .025, lidTop + .004, s * dd * .20, lid); tail.rotation.y = s * .28;
++    }
++    mesh(rbox(.037, .025, .032, .008, 3), ribMat, 0, lidTop + .014, 0, lid);
+     scene.add(g);
+     const gift = {
+       i, def: d, g, inner, body, lid, panels, glow, mats: [boxMat, ribMat], opened: false, fired: false,
+--- a/src/roseplanet.js
++++ b/src/roseplanet.js
+@@ -184,39 +184,48 @@
+   const smokeTex = canvasTex(64, 64, (ctx, w) => { const gr = ctx.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,246,228,.65)'); gr.addColorStop(1, 'rgba(255,246,228,0)'); ctx.fillStyle = gr; ctx.fillRect(0, 0, w, w); });
+   const volcanoMat = lam(0x66584a, .025), craterMat = lam(0x302a24, .025), ashMat = lam(0xa18b6c, .025), lava = lam(0xc8682e, .55);
+   const volcanoes = [];
+-  const volcano = (x, z, s, active) => {
++  const volcano = (x, z, s, active, form = 'spire') => {
+     const g = new THREE.Group(); place(g, x, z, -.06, 0, root); g.scale.setScalar(s);
+-    const profile = [[.76, 0], [.66, .10], [.53, .23], [.40, .43], [.31, .65], [.255, .79], [.22, .83], [.17, .75], [.12, .63]].map(p => new THREE.Vector2(...p));
++    g.name=`volcano-${form}`;
++    // Each mountain has its own outline: a tall fluted peak, a broad active
++    // shield and a low sleeping bowl. Their base footprints stay unchanged.
++    const profiles = {
++      spire: [[.76,0],[.66,.10],[.53,.23],[.40,.43],[.31,.65],[.255,.79],[.22,.83],[.17,.75],[.12,.63]],
++      shield: [[.76,0],[.72,.075],[.64,.17],[.50,.30],[.34,.47],[.255,.54],[.22,.56],[.17,.48],[.12,.37]],
++      dormant: [[.76,0],[.65,.065],[.51,.15],[.38,.28],[.29,.42],[.255,.49],[.22,.52],[.17,.44],[.12,.32]],
++    };
++    const outline=profiles[form], summit=outline[6][1], heightRatio=summit/.83;
++    const profile=outline.map(p=>new THREE.Vector2(...p));
+     const geo = new THREE.LatheGeometry(profile, 40), vp = geo.attributes.position;
+     for (let i = 0; i < vp.count; i++) {
+       const x2=vp.getX(i),z2=vp.getZ(i),y=vp.getY(i),a=Math.atan2(z2,x2);
+       const f=1+.14*Math.sin(a*9+y*2.5)+.045*Math.sin(a*17-y*4);
+-      const lip=y>.65?1:0;
+-      vp.setXYZ(i,x2*f,y+lip*(.035*Math.sin(a*5)+.018*Math.sin(a*11)),z2*f);
++      const lip=y>summit*.77?1:0;
++      vp.setXYZ(i,x2*f,y+lip*(.035*Math.sin(a*5)+.018*Math.sin(a*11))*heightRatio,z2*f);
+     }
+     geo.computeVertexNormals();add(g,geo,volcanoMat);
+-    const rimProfile=[[.27,.77],[.235,.83],[.19,.78],[.17,.72]].map(p=>new THREE.Vector2(...p));
++    const rimProfile=[[.27,summit-.06*heightRatio],[.235,summit],[.19,summit-.05*heightRatio],[.17,summit-.11*heightRatio]].map(p=>new THREE.Vector2(...p));
+     const rimGeo=new THREE.LatheGeometry(rimProfile,40),rp=rimGeo.attributes.position;
+-    for(let i=0;i<rp.count;i++){const x2=rp.getX(i),z2=rp.getZ(i),a=Math.atan2(z2,x2),f=1+.08*Math.sin(a*9+2);rp.setXYZ(i,x2*f,rp.getY(i)+.035*Math.sin(a*5)+.018*Math.sin(a*11),z2*f);}
++    for(let i=0;i<rp.count;i++){const x2=rp.getX(i),z2=rp.getZ(i),a=Math.atan2(z2,x2),f=1+.08*Math.sin(a*9+2);rp.setXYZ(i,x2*f,rp.getY(i)+(.035*Math.sin(a*5)+.018*Math.sin(a*11))*heightRatio,z2*f);}
+     rimGeo.computeVertexNormals();add(g,rimGeo,ashMat);
+-    const disc=add(g,new THREE.CircleGeometry(.13,24),active?lava:craterMat,0,.64,0);disc.rotation.x=-Math.PI/2;
++    const disc=add(g,new THREE.CircleGeometry(.13,24),active?lava:craterMat,0,outline[8][1]+.01,0);disc.rotation.x=-Math.PI/2;
+     // Basalt ribs run down the flanks; the crater is visibly concave.
+     const ribs=[];
+     for(let k=0;k<8;k++){
+       const a=k*Math.PI/4+.14,curve=new THREE.CatmullRomCurve3([
+-        new THREE.Vector3(Math.cos(a)*.25,.73,Math.sin(a)*.25),
+-        new THREE.Vector3(Math.cos(a+.04)*.42,.38,Math.sin(a+.04)*.42),
+-        new THREE.Vector3(Math.cos(a+.08)*.65,.10,Math.sin(a+.08)*.65)]);
++        new THREE.Vector3(Math.cos(a)*.25,summit-.10*heightRatio,Math.sin(a)*.25),
++        new THREE.Vector3(Math.cos(a+.04)*.42,outline[3][1]-.025,Math.sin(a+.04)*.42),
++        new THREE.Vector3(Math.cos(a+.08)*.65,outline[1][1],Math.sin(a+.08)*.65)]);
+       ribs.push(new THREE.TubeGeometry(curve,8,.018,4));
+     }
+     add(g,mergeGeometries(ribs,false),craterMat);ribs.forEach(geo=>geo.dispose());
+     if (active) {
+       const smoke = new THREE.Group(); g.add(smoke);
+-      const puffs = Array.from({ length: 4 }, (_, i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0xf0ded2, transparent: true, depthWrite: false })); sp.userData.ph = i / 4; smoke.add(sp); return sp; }); volcanoes.push({ puffs });
++      const puffs = Array.from({ length: 4 }, (_, i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0xf0ded2, transparent: true, depthWrite: false })); sp.userData.ph = i / 4; smoke.add(sp); return sp; }); volcanoes.push({ puffs, smokeHeight:summit-.03 });
+     }
+     g.traverse(obj => { if (obj.isMesh) occluders.push(obj); });
+   };
+-  volcano(-1.5, -3.25, 1.05, true); volcano(.1, -3.65, .84, true); volcano(2.75, -2.65, .67, false);
++  volcano(-1.5, -3.25, 1.05, true, 'spire'); volcano(.1, -3.65, .84, true, 'shield'); volcano(2.75, -2.65, .67, false, 'dormant');
+ 
+   // The hero rose stands in a little brass-trimmed stone sanctuary.
+   const rose = new THREE.Group(); place(rose, -1.25, -.65, .018, .15, root); rose.scale.setScalar(.48);
+@@ -228,7 +237,7 @@
+   const leafShape = new THREE.Shape(); leafShape.moveTo(0,0); leafShape.bezierCurveTo(.20,.03,.21,.22,0,.33); leafShape.bezierCurveTo(-.13,.21,-.13,.06,0,0);
+   const leafGeo = new THREE.ShapeGeometry(leafShape, 10), leafMat = lam(0x4b874b, .08, { side: THREE.DoubleSide });
+   for (const [y,a] of [[.5,.8],[.77,-1.4],[1.02,2.3]]) { const l = add(rose, leafGeo, leafMat, 0, y, 0); l.rotation.set(.85,a,-.35); }
+-  const bloom = new THREE.Group(); bloom.position.y = 1.36; rose.add(bloom);
++  const bloom = new THREE.Group(); bloom.name='rose-bloom';bloom.position.y = 1.36;bloom.scale.set(1.22,1,1.22);rose.add(bloom);
+   const petalMat = new THREE.MeshPhysicalMaterial({color:0xa91631,roughness:.70,sheen:.30,sheenColor:new THREE.Color(0xce5261),emissive:0x280109,emissiveIntensity:.13,side:THREE.DoubleSide});
+   const innerPetalMat=petalMat.clone();innerPetalMat.color.set(0x8c1029);
+   // Each petal grows upwards from a narrow base and curls out at its rim.
+@@ -537,8 +546,8 @@
+       cloche.position.set(.55*o,1.65*o+.05*Math.sin(t*1.1)*o,-.22*o);cloche.rotation.z=-.12*o;
+       glassMat.opacity=.055+o*.015;glassMat.emissiveIntensity=.04+o*.04;
+       for(const p of petals){p.rotation.set(0,p.userData.a,0);p.rotateX(o*p.userData.tilt);}
+-      bloom.scale.setScalar(1+o*.09+Math.sin(t*1.4)*.012);roseGlow.intensity=(.04+o*.05)*S*S;
+-      for(const vo of volcanoes)for(const sp of vo.puffs){const k=(t*.12+sp.userData.ph)%1;sp.position.set(Math.sin(k*3+t*.3)*k*.19,.8+k*1.25,k*.06);sp.scale.setScalar(.13+k*.4);sp.material.opacity=Math.sin(k*Math.PI)*.45;}
++      const bloomBreath=1+o*.09+Math.sin(t*1.4)*.012;bloom.scale.set(1.22*bloomBreath,bloomBreath,1.22*bloomBreath);roseGlow.intensity=(.04+o*.05)*S*S;
++      for(const vo of volcanoes)for(const sp of vo.puffs){const k=(t*.12+sp.userData.ph)%1;sp.position.set(Math.sin(k*3+t*.3)*k*.19,vo.smokeHeight+k*1.25,k*.06);sp.scale.setScalar(.13+k*.4);sp.material.opacity=Math.sin(k*Math.PI)*.45;}
+       cloudRing.rotation.y=t*.006;far.rotation.y=t*.035;
+       swirl.visible=o>.02;heart.visible=o>.02;heart.material.opacity=o*.7;heart.rotation.y=t*.25;heart.position.y=2.5+Math.sin(t*1.4)*.08;
+       if(swirl.visible){state.t+=dt;for(let i=0;i<spark.length;i++){const s=spark[i],a=s.a+state.t*s.speed;matrix.compose(new THREE.Vector3(Math.cos(a)*s.r, s.y+Math.sin(t+i)*.06,Math.sin(a)*s.r),quat.identity(),new THREE.Vector3().setScalar(s.s*o*(.75+.25*Math.sin(t*2+i))));swirl.setMatrixAt(i,matrix);}swirl.instanceMatrix.needsUpdate=true;}
+--- a/src/story-characters.js
++++ b/src/story-characters.js
+@@ -152,10 +152,22 @@
+   const g=new THREE.Group();g.name='little-prince';
+   const skin=plush(0xf1d7b6),green=plush(0x6c8855),lightGreen=plush(0x91a772),gold=plush(0xe3bd58),hair=plush(0xdbb359),hairLight=plush(0xe6c575),boot=plush(0x8b7156),cream=plush(0xf1dec0),dark=thread(0x342b27),seam=thread(0xab936c),greenThread=thread(0x526d43),yellowThread=thread(0xcaa24a),browThread=thread(0xa98a55),smileThread=thread(0x805c4b),hemThread=thread(0xd2ad53);
+   // Rounded one-piece stuffed suit: short limbs and a compact huggable body.
+-  const body=sculpt('plush-prince-body',[[0,.667,0,.195,.255,.135]],
+-    [[[-.148,.815,0],[-.245,.545,.045],.067,.055],[[.148,.815,0],[.245,.545,.045],.067,.055],[[-.087,.485,0],[-.105,.173,.022],.070,.059],[[.087,.485,0],[.105,.173,.022],.070,.059]],
++  const body=sculpt('plush-prince-body-r1',[[0,.660,0,.195,.268,.135]],
++    [[[-.148,.815,0],[-.245,.545,.045],.067,.055],[[.148,.815,0],[.245,.545,.045],.067,.055],[[-.087,.433,0],[-.105,.173,.022],.072,.059],[[.087,.433,0],[.105,.173,.022],.072,.059]],
+     [[-.32,.105,-.175],[.32,.95,.18]]);
+   add(g,body,green);
++  // A lightly flared, stuffed jacket hem gives the prince a readable little
++  // coat instead of a straight all-in-one suit. Its closed rolled edge and
++  // centre-front notch remain soft; the shorter visible trousers still meet
++  // the same shoes, so the feet and overall height do not move.
++  const coatProfile=[[.149,.665],[.176,.602],[.198,.514],[.211,.444],[.208,.424],[.196,.419],[.188,.439],[.176,.511],[.146,.602],[.141,.665]].map(p=>new THREE.Vector2(...p));
++  const coatGeo=new THREE.LatheGeometry(coatProfile,64),coatPos=coatGeo.attributes.position;
++  for(let i=0;i<coatPos.count;i++){
++    const x=coatPos.getX(i),y=coatPos.getY(i),z=coatPos.getZ(i);
++    const notch=Math.exp(-((x/.037)**2))*THREE.MathUtils.smoothstep(z,.06,.18)*(1-THREE.MathUtils.smoothstep(y,.44,.57))*.033;
++    coatPos.setXYZ(i,x,y+notch,z*.70);
++  }
++  coatGeo.computeVertexNormals();add(g,coatGeo,green);
+   for(const side of[-1,1]){
+     ball(g,boot,[side*.105,.078,.060],[.079,.078,.107]);
+     stitch(g,seam,[[side*.105-.055,.047,.125],[side*.105-.025,.035,.153],[side*.105+.025,.035,.153],[side*.105+.055,.047,.125]],.002);
+@@ -227,17 +239,17 @@
+ }
+ 
+ function softEar(g,mat,inner,side){
+-  const ear=new THREE.Group();ear.position.set(side*.119,.593,.102);ear.rotation.z=-side*.18;g.add(ear);
+-  const rings=[[0,.054,.030],[.035,.049,.028],[.085,.032,.022],[.127,.014,.013],[.145,.004,.004],[.148,0,0]],p=[],uv=[],idx=[],n=32;
++  const ear=new THREE.Group();ear.position.set(side*.123,.598,.102);ear.rotation.z=-side*.20;g.add(ear);
++  const rings=[[0,.056,.032],[.037,.050,.029],[.091,.032,.023],[.137,.014,.013],[.156,.004,.004],[.160,0,0]],p=[],uv=[],idx=[],n=32;
+   for(let r=0;r<rings.length;r++)for(let i=0;i<=n;i++){
+     const a=i/n*Math.PI*2,[y,rx,rz]=rings[r];p.push(Math.sin(a)*rx,y,Math.cos(a)*rz-y*.12);uv.push(i/n,r/(rings.length-1));if(r<rings.length-1&&i<n){const k=r*(n+1)+i;idx.push(k,k+n+1,k+1,k+1,k+n+1,k+n+2);}
+   }
+   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();add(ear,geo,mat);
+-  feltLeaf(ear,inner,[[0,.013,.031],[0,.045,.032],[0,.083,.023],[0,.118,.013]],.030,.0025);
++  feltLeaf(ear,inner,[[0,.013,.033],[0,.048,.033],[0,.090,.023],[0,.130,.013]],.031,.0025);
+ }
+ function plushTailGeometry(){
+-  const points=[new THREE.Vector3(-.02,.273,-.223),new THREE.Vector3(-.13,.255,-.414),new THREE.Vector3(-.32,.17,-.52),new THREE.Vector3(-.47,.115,-.41)],curve=new THREE.CatmullRomCurve3(points),segments=48,sides=28,frames=curve.computeFrenetFrames(segments,false),p=[],uv=[],idx=[],colors=[],rust=new THREE.Color(0xc08045),ivory=new THREE.Color(0xf0dfbf);
+-  for(let i=0;i<=segments;i++){const t=i/segments,center=curve.getPoint(t),r=.017+.132*Math.pow(Math.sin(Math.PI*t),.62);for(let j=0;j<=sides;j++){const a=j/sides*Math.PI*2,off=frames.normals[i].clone().multiplyScalar(Math.cos(a)*r).addScaledVector(frames.binormals[i],Math.sin(a)*r*.92);p.push(center.x+off.x,center.y+off.y,center.z+off.z);uv.push(j/sides,t);const edge=.64+.018*Math.sin(a*5),c=t>edge?ivory:rust;colors.push(c.r,c.g,c.b);if(i<segments&&j<sides){const k=i*(sides+1)+j;idx.push(k,k+sides+1,k+1,k+1,k+sides+1,k+sides+2);}}}
++  const points=[new THREE.Vector3(-.02,.273,-.223),new THREE.Vector3(-.14,.278,-.414),new THREE.Vector3(-.35,.218,-.50),new THREE.Vector3(-.51,.159,-.355)],curve=new THREE.CatmullRomCurve3(points),segments=48,sides=28,frames=curve.computeFrenetFrames(segments,false),p=[],uv=[],idx=[],colors=[],rust=new THREE.Color(0xc08045),ivory=new THREE.Color(0xf0dfbf);
++  for(let i=0;i<=segments;i++){const t=i/segments,center=curve.getPoint(t),r=.017+.146*Math.pow(Math.sin(Math.PI*t),.62);for(let j=0;j<=sides;j++){const a=j/sides*Math.PI*2,off=frames.normals[i].clone().multiplyScalar(Math.cos(a)*r).addScaledVector(frames.binormals[i],Math.sin(a)*r*.92);p.push(center.x+off.x,center.y+off.y,center.z+off.z);uv.push(j/sides,t);const edge=.61+.018*Math.sin(a*5),c=t>edge?ivory:rust;colors.push(c.r,c.g,c.b);if(i<segments&&j<sides){const k=i*(sides+1)+j;idx.push(k,k+sides+1,k+1,k+1,k+sides+1,k+sides+2);}}}
+   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();return geo;
+ }
+ export function createFox(){
+@@ -247,19 +259,21 @@
+     c.copy(base).lerp(light,.12);const cheek=Math.max(Math.exp(-(((x-.083)/.087)**2+((y-.444)/.080)**2)),Math.exp(-(((x+.083)/.087)**2+((y-.444)/.080)**2))),front=THREE.MathUtils.smoothstep(z,.185,.257),bib=(1-THREE.MathUtils.smoothstep(Math.abs(x),.085,.126))*THREE.MathUtils.smoothstep(z,.13,.192)*(1-THREE.MathUtils.smoothstep(y,.355,.41));
+     const muzzle=THREE.MathUtils.smoothstep(z,.277,.307)*(1-THREE.MathUtils.smoothstep(y,.48,.51));c.lerp(ivory,Math.max(THREE.MathUtils.smoothstep(cheek,.20,.66)*front,bib,muzzle));if(y<.082)c.lerp(ivory,1-THREE.MathUtils.smoothstep(y,.053,.082));return c;
+   };
+-  const body=sculpt('plush-fox-body',[[0,.246,-.044,.151,.190,.206],[0,.393,.126,.122,.121,.111],[0,.493,.158,.171,.157,.152],[0,.447,.274,.079,.063,.065],[0,.432,.315,.042,.034,.035]],
++  // Two smoothly joined cheek lobes give the face its fox-like breadth while
++  // the small tapered muzzle stays soft, rather than becoming a dog mask.
++  const body=sculpt('plush-fox-body-r1',[[0,.246,-.044,.151,.190,.206],[0,.393,.126,.122,.121,.111],[0,.496,.158,.174,.154,.149],[-.111,.458,.177,.091,.074,.106],[.111,.458,.177,.091,.074,.106],[0,.446,.279,.074,.054,.078],[0,.431,.338,.036,.029,.038]],
+     [[[-.09,.258,.108],[-.096,.040,.153],.047,.044],[[.09,.258,.108],[.096,.040,.153],.047,.044],[[-.107,.205,-.154],[-.115,.045,-.098],.068,.049],[[.107,.205,-.154],[.115,.045,-.098],.068,.049]],
+-    [[-.215,-.020,-.286],[.215,.680,.374]],paint);
++    [[-.232,-.020,-.286],[.232,.680,.398]],paint);
+   add(g,body,plush(0xffffff,{vertexColors:true}));
+   for(const side of[-1,1]){
+     softEar(g,rust,inner,side);
+     const x=side*.071,eye=ball(g,dark,[x,.523,.294],[.0145,.019,.0045]);eye.rotation.y=side*.25;
+   }
+-  ball(g,dark,[0,.441,.350],[.020,.013,.006]);
+-  stitch(g,dark,[[-.018,.418,.338],[0,.411,.345],[.018,.418,.338]],.0025);
++  ball(g,dark,[0,.436,.375],[.018,.012,.006]);
++  stitch(g,dark,[[-.016,.413,.365],[0,.408,.369],[.016,.413,.365]],.0022);
+   add(g,plushTailGeometry(),plush(0xffffff,{vertexColors:true}));
+   // Quiet seam marks on the tail and paws read as fabric, without noisy fur.
+-  stitch(g,seam,[[-.37,.252,-.455],[-.411,.218,-.431],[-.445,.178,-.397]],.0018);
++  stitch(g,seam,[[-.405,.291,-.452],[-.453,.253,-.405],[-.485,.210,-.354]],.0018);
+   g.userData.shoulderHeight=.39;g.userData.height=.75;g.userData.style='soft-plush';finish(g);
+   const furMaterials=new Set(g.children.filter(m=>m.material.isMeshPhysicalMaterial).map(m=>m.material));
+   return addShortPile(g,furMaterials,{seed:2209,length:.0085,exclude:p=>(p.z>.275&&Math.abs(Math.abs(p.x)-.071)<.025&&Math.abs(p.y-.527)<.031)||(p.z>.329&&Math.abs(p.x)<.035&&p.y>.398&&p.y<.471)});
+--- a/src/roof-botany.js
++++ b/src/roof-botany.js
+@@ -161,15 +161,15 @@
+     const { x, z, width, soilY, side } = bed;
+     const count = 8;
+     for (let k = 0; k < count; k++) {
+-      const px = x - width / 2 + .30 + k * (width - .60) / (count - 1);
++      const px = x - width / 2 + .30 + k * (width - .60) / (count - 1) + Math.sin(k * 2.4 + index) * .045;
+       const phase = index * 1.27 + k * 2.4;
+-      const base = V(px, soilY, z - side * (k % 3 === 0 ? .10 : .01));
++      const base = V(px, soilY, z - side * (.03 + Math.sin(k * 1.8 + index) * .11));
+       if (k === 3) {
+         B.add(potGeo, potMat, base.toArray());
+         B.add(new THREE.TorusGeometry(.159, .007, 6, 28), metal, [base.x, base.y + .225, base.z], [Math.PI / 2, 0, 0]);
+         B.add(new THREE.CylinderGeometry(.142, .142, .018, 24), soil, [base.x, base.y + .205, base.z]);
+         eucalyptus(base.clone().add(V(0, .214, 0)), .76, phase);
+-      } else if (k === 0 || k === 7) eucalyptus(base, k === 0 ? .77 : .64, phase);
++      } else if (k === 0 || k === 7) eucalyptus(base, (k === 0 ? .71 : .59) + (index % 3) * .035, phase);
+       else if (k === 1 || k === 5) rosemary(base, .29 + (index % 2) * .035, phase);
+       else if (k === 4) holly(base, phase);
+       else whiteFlowers(base, phase);
+@@ -189,14 +189,14 @@
+   const bark = new THREE.MeshStandardMaterial({ color: 0x5f4b32, roughness: .95 });
+   const colors = [0x214e44, 0x2b6050, 0x376c58];
+   const foliage = colors.map(color => new THREE.MeshStandardMaterial({ color, roughness: .95 }));
+-  const needles = instanceSet(new THREE.ConeGeometry(.007, .105, 4).translate(0, .0525, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95 }));
++  const needles = instanceSet(new THREE.ConeGeometry(.011, .125, 4).translate(0, .0625, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95 }));
+   const tiers = [.65, .98, 1.30, 1.62, 1.93, 2.20].map((y, i) => ({
+-    y: y * scaleY, h: [.46, .44, .43, .41, .38, .35][i] * scaleY,
++    y: y * scaleY, h: [.64, .60, .56, .51, .43, .35][i] * scaleY,
+     r: radius * [1, .84, .68, .52, .36, .19][i],
+     branches: 12 - i, phase: i * 1.18,
+   }));
+-  const profile = [[-.22, .16], [-.10, 1], [.15, .83], [.48, .50], [1, .012]];
+-  const modulation = (tier, a) => 1 + .055 * Math.cos(a * tier.branches + tier.phase) + .022 * Math.sin(a * 3 + tier.phase);
++  const profile = [[-.22, .14], [-.13, .68], [-.04, .93], [.10, .88], [.30, .72], [.56, .44], [1, .012]];
++  const modulation = (tier, a) => 1 + .13 * Math.cos(a * tier.branches + tier.phase) + .045 * Math.sin(a * 3 + tier.phase);
+   const tips = [];
+   for (const [level, tier] of tiers.entries()) {
+     const p = [], uv = [], indices = [], seg = 72;
+--- a/src/ship.js
++++ b/src/ship.js
+@@ -104,7 +104,7 @@
+   ship.add(bow);
+   // bow keel blade + armor ribs
+   // armor collar where the bow meets the hull
+-  B.add(new THREE.BoxGeometry(1.2, bh + 1.6, bd + 1.6), copperDark, [X0 - 0.2, (Y0 + Y1) / 2, (Z0 + Z1) / 2]);
++  B.add(rbox(1.2, bh + 1.6, bd + 1.6, .28, 3), copperDark, [X0 - 0.2, (Y0 + Y1) / 2, (Z0 + Z1) / 2]);
+ 
+   // inclined bridge with 8 amber windows
+   const bridgeProf = new THREE.Shape();
+@@ -208,10 +208,10 @@
+       if (Math.abs(y + 2.4) < 0.7 || Math.abs(y - 2.4) < 0.7 || Math.abs(y - 5.95) < 0.7) continue;
+       if (Math.abs(x) < 5.5 && y > -1 && y < 5.5) continue;
+       if (x < -7 && y > 3.8) continue;
+-      B.add(new THREE.BoxGeometry(w, h * 0.8, 0.2), mat, [x, y, Z0 - 0.1]);
++      B.add(rbox(w, h * 0.8, .2, .045, 2), mat, [x, y, Z0 - 0.1]);
+     } else {
+       const x = rr(X0 + 1, X1 - 1), y = rr(Y0 + 0.5, Y1 - 0.5);
+-      B.add(new THREE.BoxGeometry(w, h, 0.3), mat, [x, y, Z1 + 0.15]);
++      B.add(rbox(w, h, .3, .055, 2), mat, [x, y, Z1 + 0.15]);
+     }
+   }
+   // longitudinal pipes on port side

@@ -16,7 +16,7 @@ function hullTexture(base, seed = 1) {
       let x = (y / 64) % 2 ? -40 : 0;
       while (x < w) {
         const pw = 80 + Math.random() * 140;
-        const v = Math.random() * 30 - 15;
+        const v = Math.random() * 18 - 9;
         g.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 235 : 0},${v > 0 ? 200 : 0},${Math.abs(v) / 260})`;
         g.fillRect(x, y, pw, 64);
         g.fillStyle = 'rgba(30,18,8,0.55)'; g.fillRect(x, y, 2, 64);
@@ -45,7 +45,7 @@ export function buildShip(scene) {
   hullTex.wrapS = hullTex.wrapT = THREE.RepeatWrapping;
   const hull = new THREE.MeshStandardMaterial({ map: hullTex, roughness: 0.62, metalness: 0.55 });
   const hullDark = new THREE.MeshStandardMaterial({ map: hullTexture('#6e5038'), roughness: 0.55, metalness: 0.65 });
-  const armor = new THREE.MeshStandardMaterial({ map: hullTexture('#c39a6c'), roughness: 0.5, metalness: 0.6, flatShading: true });
+  const armor = new THREE.MeshStandardMaterial({ map: hullTexture('#c39a6c'), roughness: 0.57, metalness: 0.48, flatShading: true });
   const steel = new THREE.MeshStandardMaterial({ color: 0x1b1916, roughness: 0.45, metalness: 0.85 });
   const copper = new THREE.MeshStandardMaterial({ color: 0xc8956a, roughness: 0.32, metalness: 0.9 });
   const copperDark = new THREE.MeshStandardMaterial({ color: 0x6e472d, roughness: 0.4, metalness: 0.85 });
@@ -104,7 +104,7 @@ export function buildShip(scene) {
   ship.add(bow);
   // bow keel blade + armor ribs
   // armor collar where the bow meets the hull
-  B.add(new THREE.BoxGeometry(1.2, bh + 1.6, bd + 1.6), copperDark, [X0 - 0.2, (Y0 + Y1) / 2, (Z0 + Z1) / 2]);
+  B.add(rbox(1.2, bh + 1.6, bd + 1.6, .28, 3), copperDark, [X0 - 0.2, (Y0 + Y1) / 2, (Z0 + Z1) / 2]);
 
   // inclined bridge with 8 amber windows
   const bridgeProf = new THREE.Shape();
@@ -119,7 +119,9 @@ export function buildShip(scene) {
     B.add(new THREE.BoxGeometry(1.55, 0.04, 1.1), copperDark, [cx - 0.1, cy + 0.02, z + 0.4], [0, 0, slopeAng]);
   }
   // sensor mast + antenna dishes
-  B.add(new THREE.CylinderGeometry(0.15, 0.2, 4, 8), steel, [-10, Y1 + 5, 3]);
+  B.add(new THREE.CylinderGeometry(0.15, 0.2, 4, 12), steel, [-10, Y1 + 5, 3]);
+  B.add(new THREE.CylinderGeometry(.22, .28, .15, 16), copperDark, [-10, Y1 + 6.92, 3]);
+  B.add(new THREE.SphereGeometry(.13, 16, 10), amberWin, [-10, Y1 + 7.04, 3], [0, 0, 0], [1, .72, 1], { cast: false });
   B.add(new THREE.SphereGeometry(0.9, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), copper, [-9, Y1 + 3.6, 7.5], [Math.PI * 0.75, 0, 0.3]);
 
   // ARTEMIS nameplate — clean, uncropped, on port side
@@ -208,10 +210,10 @@ export function buildShip(scene) {
       if (Math.abs(y + 2.4) < 0.7 || Math.abs(y - 2.4) < 0.7 || Math.abs(y - 5.95) < 0.7) continue;
       if (Math.abs(x) < 5.5 && y > -1 && y < 5.5) continue;
       if (x < -7 && y > 3.8) continue;
-      B.add(new THREE.BoxGeometry(w, h * 0.8, 0.2), mat, [x, y, Z0 - 0.1]);
+      B.add(rbox(w, h * 0.8, .2, .045, 2), mat, [x, y, Z0 - 0.1]);
     } else {
       const x = rr(X0 + 1, X1 - 1), y = rr(Y0 + 0.5, Y1 - 0.5);
-      B.add(new THREE.BoxGeometry(w, h, 0.3), mat, [x, y, Z1 + 0.15]);
+      B.add(rbox(w, h, .3, .055, 2), mat, [x, y, Z1 + 0.15]);
     }
   }
   // longitudinal pipes on port side
@@ -249,19 +251,19 @@ export function buildShip(scene) {
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
       B.addM(geo, steel, new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
     };
-    const zz = (t) => root + s * (1.2 + t * len);
-    const yy = (t) => 1.5 + s * -0.12 * 0 + 0.35;
+    const zz = (t) => root + s * (1.2 + t * len * Math.cos(.12));
+    const yy = (t) => 1.5 + t * len * Math.sin(.12) + .10;
     for (let k = 0; k <= 6; k++) {
       const t = k / 6, xa = 6 + 2.5 * t, xb = 18 - 2.5 * t;
-      beam(new THREE.Vector3(xa, 1.85, zz(t)), new THREE.Vector3(xb, 1.85, zz(t)));
+      beam(new THREE.Vector3(xa, yy(t), zz(t)), new THREE.Vector3(xb, yy(t), zz(t)));
       if (k < 6) {
         const t2 = (k + 1) / 6;
-        beam(new THREE.Vector3(xa, 1.85, zz(t)), new THREE.Vector3(6 + 2.5 * t2, 1.85, zz(t2)));
-        beam(new THREE.Vector3(xb, 1.85, zz(t)), new THREE.Vector3(18 - 2.5 * t2, 1.85, zz(t2)));
-        beam(new THREE.Vector3(xa, 1.85, zz(t)), new THREE.Vector3(18 - 2.5 * t2, 1.85, zz(t2)), 0.06);
+        beam(new THREE.Vector3(xa, yy(t), zz(t)), new THREE.Vector3(6 + 2.5 * t2, yy(t2), zz(t2)));
+        beam(new THREE.Vector3(xb, yy(t), zz(t)), new THREE.Vector3(18 - 2.5 * t2, yy(t2), zz(t2)));
+        beam(new THREE.Vector3(xa, yy(t), zz(t)), new THREE.Vector3(18 - 2.5 * t2, yy(t2), zz(t2)), 0.06);
       }
     }
-    beam(new THREE.Vector3(12, 1.85, s < 0 ? Z0 : Z1), new THREE.Vector3(12, 1.85, zz(1)), 0.16);
+    beam(new THREE.Vector3(12, 1.85, s < 0 ? Z0 : Z1), new THREE.Vector3(12, yy(1), zz(1)), 0.16);
     B.add(new THREE.CylinderGeometry(0.6, 0.6, 1.2, 16), copperDark, [12, 1.85, s < 0 ? Z0 - 0.7 : Z1 + 0.7], [Math.PI / 2, 0, 0]);
   }
 
@@ -302,7 +304,10 @@ export function buildShip(scene) {
   }
   const nozX = trussB + 8.8;
   const nozPts = []; for (let i = 0; i <= 16; i++) { const t = i / 16; nozPts.push(new THREE.Vector2(2.2 + Math.pow(t, 1.6) * 1.9, t * 4)); }
-  const noz = new THREE.LatheGeometry(nozPts, 40); noz.rotateZ(-Math.PI / 2);
+  // Rolled nozzle lip and an inner liner form a closed, physical shell.
+  nozPts.push(new THREE.Vector2(4.14, 4.04), new THREE.Vector2(4.02, 4.08));
+  for (let i = 16; i >= 0; i--) { const t = i / 16; nozPts.push(new THREE.Vector2(2.2 + Math.pow(t, 1.6) * 1.9 - .10, t * 4)); }
+  const noz = new THREE.LatheGeometry(nozPts, 48); noz.rotateZ(-Math.PI / 2);
   B.add(noz, copperDark, [nozX, 1.6, 4.5]);
   B.add(new THREE.CircleGeometry(2.3, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffa860).multiplyScalar(2.2) }), [nozX + 0.3, 1.6, 4.5], [0, Math.PI / 2, 0], [1, 1, 1], { cast: false });
   // small side engines
@@ -343,7 +348,7 @@ export function buildShip(scene) {
 
   // hull navigation lights
   const navs = [];
-  for (const [x, y, z, c] of [[X0 - bowLen + 1.2, 1.9, 4.5, 0xff5040], [X1, Y1 + 0.4, Z0, 0xffb062], [X1, Y1 + 0.4, Z1, 0x80ffb0], [0, Y1 + 3.8 + 3.2, 3, 0xff5040]]) {
+  for (const [x, y, z, c] of [[X0 - bowLen + 1.2, 1.9, 4.5, 0xff5040], [X1, Y1 + 0.4, Z0, 0xffb062], [X1, Y1 + 0.4, Z1, 0x80ffb0], [-10, Y1 + 7, 3, 0xff5040]]) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     s.position.set(x, y, z); s.scale.setScalar(1.6); ship.add(s); navs.push(s);
   }

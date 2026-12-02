@@ -50,7 +50,11 @@ export function buildRoof(scene, fx) {
   B.add(new THREE.BoxGeometry(DOME.len, 0.06, 0.08), M.copperDark, [cx, FY + 0.03, cz + R - 0.12]);
 
   // ---- raised planter beds along both sides ----
-  const soilMat = new THREE.MeshStandardMaterial({ color: 0x30271e, roughness: 1 });
+  const soilTexture = canvasTex(128, 128, (c, w, h) => {
+    c.fillStyle = '#45372a'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1700; i++) { const v = 35 + Math.random() * 50; c.fillStyle = `rgb(${v},${v * .80},${v * .61})`; c.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
+  }); soilTexture.wrapS = soilTexture.wrapT = THREE.RepeatWrapping; soilTexture.repeat.set(5, 2);
+  const soilMat = new THREE.MeshStandardMaterial({ map: soilTexture, color: 0xb5a597, roughness: 1 });
   const mtx = new THREE.Matrix4(), col = new THREE.Color();
   const beds = [];
   for (const side of [-1, 1]) {
@@ -67,6 +71,7 @@ export function buildRoof(scene, fx) {
       for (const dx of [-bw / 2 + .035, bw / 2 - .035]) {
         B.add(rbox(.07, .39, .64, .012), M.walnut, [bx + dx, FY + .315, bz]);
         B.add(rbox(.08, .026, .74, .008), M.copper, [bx + dx, FY + .514, bz]);
+        B.add(new THREE.ShapeGeometry(starShape(.025, .011)), M.copper, [bx + dx, FY + .335, bz - side * .379], [0, side < 0 ? 0 : Math.PI, 0], [1, 1, 1], { cast: false });
         for (const dz of [-.29, .29]) {
           B.add(rbox(.07, .12, .07, .01), M.copperDark, [bx + dx, FY + .06, bz + dz]);
           B.add(new THREE.SphereGeometry(.012, 8, 6), M.copper, [bx + dx, FY + .43, bz + Math.sign(dz) * .378], [0, 0, 0], [1, 1, .35]);
@@ -132,6 +137,11 @@ export function buildRoof(scene, fx) {
   const ribs = 13;
   for (let i = 0; i <= ribs - 1; i++) {
     const x = cx - halfL + i * DOME.len / 12;
+    const wirePoints = Array.from({ length: 33 }, (_, n) => {
+      const a = n / 32 * Math.PI;
+      return new THREE.Vector3(x, FY - .06 + Math.sin(a) * (R - .12), cz + Math.cos(a) * (R - .12));
+    });
+    B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wirePoints), 40, .0045, 4), M.copperDark, [0, 0, 0], [0, 0, 0], [1, 1, 1], { cast: false });
     for (let k = 1; k < 16; k++) {
       const a = (k / 16) * Math.PI;
       ribBulbs.push([x, FY - 0.06 + Math.sin(a) * (R - 0.12), cz + Math.cos(a) * (R - 0.12)]);
@@ -142,6 +152,13 @@ export function buildRoof(scene, fx) {
     const x = cx - halfL + k * DOME.len / 60;
     const sag = Math.sin((k % 5) / 5 * Math.PI) * 0.12;
     ribBulbs.push([x, FY + Math.sqrt(R * R - off * off) - 0.2 - sag, cz + off]);
+  }
+  for (const off of [-.9, .9]) {
+    const cord = Array.from({ length: 121 }, (_, k) => {
+      const u = k / 2, sag = Math.sin((u % 5) / 5 * Math.PI) * .12;
+      return new THREE.Vector3(cx - halfL + u * DOME.len / 60, FY + Math.sqrt(R * R - off * off) - .2 - sag, cz + off);
+    });
+    B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cord), 180, .004, 4), M.copperDark, [0, 0, 0], [0, 0, 0], [1, 1, 1], { cast: false });
   }
   const rb = new THREE.InstancedMesh(new THREE.SphereGeometry(0.016, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), ribBulbs.length);
   ribBulbs.forEach((p, i) => { mtx.makeTranslation(p[0], p[1], p[2]); rb.setMatrixAt(i, mtx); rb.setColorAt(i, col.setRGB(1, 0.66, 0.3).multiplyScalar(1.1 + (i % 3) * 0.15)); });
@@ -159,7 +176,7 @@ export function buildRoof(scene, fx) {
       }
       for (const lx of [-.55, .55]) {
         B.add(rbox(.045, .40, .32, .016), M.copperDark, [bx + lx, FY + .22, bz]);
-        B.add(rbox(.065, .032, .36, .012), M.copperDark, [bx + lx, FY + .025, bz]);
+        B.add(rbox(.065, .032, .36, .012), M.copperDark, [bx + lx, FY + .016, bz]);
         B.add(rbox(.035, .49, .035, .009), M.copperDark, [bx + lx, FY + .59, bz + side * .22], [-side * .12, 0, 0]);
         for (const z of [-.15, .15]) B.add(new THREE.SphereGeometry(.009, 8, 6), M.copper, [bx + lx, FY + .482, bz + z], [0, 0, 0], [1, .3, 1]);
       }
@@ -169,12 +186,17 @@ export function buildRoof(scene, fx) {
     // knit cushion
     B.add(rbox(0.4, 0.06, 0.35, 0.025, 2), new THREE.MeshStandardMaterial({ map: knitTexture('#7d1f1c', '#e9d6b4'), roughness: 1 }), [bx - 0.3, FY + 0.5, cz - 1.35]);
   }
-  const lanternGlass = new THREE.MeshStandardMaterial({ color: 0xfff0d8, emissive: 0xffa050, emissiveIntensity: 1.4, roughness: 0.6 });
+  const lanternGlass = new THREE.MeshPhysicalMaterial({ color: 0xffebcf, emissive: 0xffa050, emissiveIntensity: .16, transparent: true, opacity: .20, depthWrite: false, roughness: .22, clearcoat: .5 });
+  const candleWax = new THREE.MeshStandardMaterial({ color: 0xf3e1bd, roughness: .82 });
+  const candleFlame = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffce83).multiplyScalar(1.7) });
   const lanterns = [];
   for (const [lx, lz] of [[cx - 7.6, cz - 1.9], [cx - 7.6, cz + 1.9], [cx + 8.3, cz - 1.9], [cx + 8.3, cz + 1.9], [cx - 0.8, cz - 1.95], [cx + 3.4, cz + 1.95]]) {
     B.add(new THREE.CylinderGeometry(0.11, 0.13, 0.04, 16), M.copperDark, [lx, FY + 0.02, lz]);
     B.add(new THREE.CylinderGeometry(0.09, 0.09, 0.26, 16), lanternGlass, [lx, FY + 0.17, lz], [0, 0, 0], [1, 1, 1], { cast: false });
     B.add(new THREE.ConeGeometry(0.13, 0.1, 16), M.copperDark, [lx, FY + 0.35, lz]);
+    B.add(new THREE.CylinderGeometry(.047, .052, .15, 16), candleWax, [lx, FY + .115, lz]);
+    B.add(new THREE.CylinderGeometry(.002, .002, .018, 5), M.black, [lx, FY + .198, lz]);
+    B.add(new THREE.SphereGeometry(1, 10, 8), candleFlame, [lx, FY + .226, lz], [0, 0, -.13], [.012, .030, .012], { cast: false });
     for (let bar = 0; bar < 4; bar++) {
       const a = bar * Math.PI / 2 + Math.PI / 4;
       B.add(new THREE.CylinderGeometry(.009, .009, .28, 6), M.copperDark, [lx + Math.cos(a) * .091, FY + .18, lz + Math.sin(a) * .091]);
@@ -184,7 +206,7 @@ export function buildRoof(scene, fx) {
     lanterns.push([lx, lz]);
   }
   // greenhouse sign on the end arch
-  const signTex = textTexture('深空温室 · DEEP SPACE GREENHOUSE', { w: 1024, h: 128, font: 'bold 54px sans-serif', color: '#ffbf72', bg: '#140d08', glow: 12 });
+  const signTex = textTexture('WINTER GARDEN · UNDER THE STARS', { w: 1024, h: 128, font: 'bold 54px sans-serif', color: '#ffbf72', bg: '#140d08', glow: 12 });
   const sign = mesh(new THREE.PlaneGeometry(2.2, 0.275), new THREE.MeshBasicMaterial({ map: signTex, color: 0xcccccc }), cx + halfL - 0.2, FY + 2.55, cz, g, { cast: false });
   sign.rotation.y = -Math.PI / 2;
   // lift hatch back down to the cabin

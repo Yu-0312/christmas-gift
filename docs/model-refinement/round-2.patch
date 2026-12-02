@@ -1,0 +1,584 @@
+--- a/src/plush.js
++++ b/src/plush.js
+@@ -152,6 +152,33 @@
+ function plushSeam(parent,sdf,material,points,width=.00065) {
+   // A tiny, tone-on-tone thread line; never a painted dark contour.
+   return stitchLine(parent,sdf,material,points,width,.00065);
++}
++function softClothPatch(parent,sdf,color,edgeColor,cx,cy,rx,ry) {
++  // Sewn appliqué: the loft and thread colour ease back into the body over
++  // the outer few millimetres, instead of leaving a second hard oval rim.
++  const key=`soft-applique:${color}:${edgeColor}`;
++  if(!materialCache.has(key)) {
++    const material=fabric(0xffffff,true).clone();material.vertexColors=true;
++    material.roughness=.96;material.sheen=.32;material.userData.pile=false;
++    materialCache.set(key,material);
++  }
++  const rings=24,segments=64,positions=[],uvs=[],colors=[],indices=[];
++  const cloth=new THREE.Color(color),edge=new THREE.Color(edgeColor),shade=new THREE.Color();
++  for(let ring=0;ring<=rings;ring++)for(let i=0;i<segments;i++) {
++    const r=ring/rings,a=i/segments*Math.PI*2;
++    const contour=1+.007*Math.cos(a*3)+.004*Math.sin(a*5);
++    const x=cx+Math.cos(a)*rx*r*contour,y=cy+Math.sin(a)*ry*r*contour;
++    const lift=.00035+.0012*(1-r*r);
++    positions.push(x,y,front(sdf,x,y)+lift);uvs.push(.5+Math.cos(a)*r*.5,.5+Math.sin(a)*r*.5);
++    shade.copy(cloth).lerp(edge,THREE.MathUtils.smoothstep(r,.925,1));colors.push(shade.r,shade.g,shade.b);
++  }
++  for(let ring=0;ring<rings;ring++)for(let i=0;i<segments;i++) {
++    const a=ring*segments+i,b=ring*segments+(i+1)%segments,c=a+segments,d=b+segments;
++    indices.push(a,c,b,b,c,d);
++  }
++  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setAttribute('normal',new THREE.Float32BufferAttribute(new Float32Array(positions.length),3));
++  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geometry.setIndex(indices);geometry.computeVertexNormals();
++  const patch=mesh(parent,geometry,materialCache.get(key));patch.castShadow=false;patch.receiveShadow=false;return patch;
+ }
+ function owlEye(parent,sdf,x,y,radius,faceSurface=null) {
+   // A shallow amber safety eye, nestled into the sculpted socket. The iris is
+@@ -338,6 +365,8 @@
+     return d;
+   };
+   mesh(root,sculpt('miffy-dress-five-pass-r1',bodySdf,[0,.14,0],.30,82),orange);
++  const hemThread=fabric(new THREE.Color(variant.dress??0xf27630).multiplyScalar(.92).getHex(),true);
++  plushSeam(root,bodySdf,hemThread,[[-.080,.078],[-.040,.069],[0,.068],[.040,.069],[.080,.078]],.0007);
+   for(const s of [-1,1]) {
+     ball(root,white,[s*.052,.035,.015],[.047,.036,.055]);
+     ball(root,white,[s*.124,.166,.008],[.031,.029,.031],[0,0,s*.68]);
+@@ -382,8 +411,7 @@
+   const bodySkin=mesh(root,sculpt('rilakkuma-body-five-pass-r1',bodySdf,[0,.13,0],.37,96),brown);
+   bodySkin.userData.pileDensity=1.3;bodySkin.userData.pileLength=1.25;
+   bodySkin.userData.pileMask=p=>p.z>0&&((p.x/.070)**2+((p.y-.127)/.071)**2<1||(Math.abs(Math.abs(p.x)-.061)<.032&&Math.abs(p.y-.035)<.027));
+-  ovalPatch(root,bodySdf,fabric(0xeee1bf,true),0,.127,.0697,.0695,0,.0008);
+-  ovalPatch(root,bodySdf,cream,0,.127,.068,.068,0,.0014);
++  softClothPatch(root,bodySdf,0xfff5dc,0xb68144,0,.127,.068,.068);
+   for(const s of [-1,1])ovalPatch(root,bodySdf,yellow,s*.061,.034,.030,.024,0,.0012);
+   ball(root,brown,[0,.088,-.082],[.025,.024,.020]);
+   // The holiday colour is confined to a narrow, soft scarf below the face.
+@@ -433,11 +461,12 @@
+   for(const side of [-1,1]) {
+     const wingRoot=group(head,[side*.136,-.039,-.005]);wingRoot.rotation.set(-.09,-side*.25,side*.12);
+     const wingSdf=(x,y,z)=>{
+-      let d=ellipsoid(x,y,z,.044,.075,.037);
+-      for(let i=0;i<3;i++)d=smoothMin(d,ellipsoid(x-(i-1)*.013,y+.034+i*.007,z-.025,.016,.040-i*.003,.017),.009);
++      const rootBlend=THREE.MathUtils.smoothstep(y,.012,.070),xx=x+side*.015*rootBlend;
++      let d=ellipsoid(xx,y,z,.044,.075,.037+.004*rootBlend);
++      for(let i=0;i<3;i++)d=smoothMin(d,ellipsoid(xx-(i-1)*.013,y+.034+i*.007,z-.025,.016,.040-i*.003,.017),.009);
+       return d;
+     };
+-    const geometry=sculpt('owl-wing-reference-v12',wingSdf,[0,-.007,0],.20,48);
++    const geometry=sculpt(`owl-wing-five-pass-r2:${side}`,wingSdf,[0,-.007,0],.20,48);
+     const wing=mesh(wingRoot,geometry,ivory);
+     const wingDye=(x,y,z,color)=>{
+       color.set(0xf3f0e5);
+--- a/src/boy.js
++++ b/src/boy.js
+@@ -157,19 +157,44 @@
+   return add(parent, geometry, material, undefined, undefined, undefined, true, false);
+ }
+ 
+-function handGeometry(side) {
++function handSurface(side) {
++  const ellipsoid = (x, y, z, rx, ry, rz) => (Math.sqrt((x / rx) ** 2 + (y / ry) ** 2 + (z / rz) ** 2) - 1) * Math.min(rx, ry, rz);
++  const blend = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
++  const rotation = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, -side * .12, side * .08)), world = new THREE.Vector3(), offset = V(side * .065, .291, .353);
++  return (px, py, pz) => {
++    let d = blend(ellipsoid(px, py, pz, .022, .034, .031), ellipsoid(px + side * .010, py - .022, pz - .011, .012, .023, .016), .009);
++    // The curled fingers are shallow lobes of one hand, never separate rods.
++    for (const y of [.018, .005, -.008, -.021]) d = blend(d, ellipsoid(px + side * .002, py - y, pz - .021, .019, .009, .013), .005);
++    world.set(px, py, pz).applyMatrix4(rotation).add(offset);
++    const cupRadius = .051 + .002 * clamp((world.y - .243) / .090, 0, 1);
++    const cup = Math.hypot(world.x, world.z - .356) - cupRadius;
++    // A shallow concavity follows the actual cup wall, with a submillimetre
++    // overlap at the interface so there is no daylight or floating fingertip.
++    return -blend(-d, cup + .0006, .0015);
++  };
++}
++function handGeometry(sdf) {
+   const n = 36, size = .112, field = new MarchingCubes(n, undefined, false, false, 16000); field.isolation = 0;
+-  const ellipsoid = (x, y, z, rx, ry, rz) => (Math.sqrt((x / rx) ** 2 + (y / ry) ** 2 + (z / rz) ** 2) - 1) * Math.min(rx, ry, rz);
+   for (let z = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+     const px = (x / n - .5) * size, py = (y / n - .5) * size, pz = (z / n - .5) * size;
+-    const palm = ellipsoid(px, py, pz, .022, .034, .031), thumb = ellipsoid(px + side * .010, py - .022, pz - .011, .012, .023, .016);
+-    const h = Math.max(.009 - Math.abs(palm - thumb), 0) / .009;
+-    field.field[x + y * n + z * n * n] = -(Math.min(palm, thumb) - h * h * .009 * .25);
++    field.field[x + y * n + z * n * n] = -sdf(px, py, pz);
+   }
+   field.update(); const geometry = new THREE.BufferGeometry(), positions = field.geometry.attributes.position.array.slice(0, field.count * 3), normals = field.geometry.attributes.normal.array.slice(0, field.count * 3);
+   for (let i = 0; i < positions.length; i++) positions[i] *= size / 2;
+   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3)); geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3)); geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(field.count * 2), 2));
+   field.geometry.dispose(); return geometry;
++}
++function handFront(sdf, x, y) {
++  let outside = .055;
++  for (let z = .053; z >= -.055; z -= .002) {
++    if (sdf(x, y, z) <= 0) {
++      let inside = z;
++      for (let i = 0; i < 14; i++) { const middle = (inside + outside) / 2; if (sdf(x, y, middle) <= 0) inside = middle; else outside = middle; }
++      return (inside + outside) / 2;
++    }
++    outside = z;
++  }
++  return 0;
+ }
+ 
+ function batch(parent, excluded = new Set()) {
+@@ -235,11 +260,21 @@
+   for (const side of [-1, 1]) {
+     sweep(upper, sweater, [[side * .100, .470, -.010], [side * .171, .490, -.010], [side * .218, .438, .023], [side * .225, .319, .129], [side * .156, .285, .237], [side * .087, .286, .319]], [.060, .065, .063, .055, .047, .042], 1, 44);
+     const wrist = V(side * .087, .286, .319), direction = V(-side * .069, .001, .082).normalize();
+-    const sleeveEnd = add(upper, new THREE.CylinderGeometry(.043, .044, .033, 28), cuff, wrist.toArray());
++    const cuffProfile = [[0, -.0185], [.042, -.0185], [.044, -.014], [.043, .008], [.039, .016], [.035, .019], [0, .019]];
++    const sleeveEnd = add(upper, new THREE.LatheGeometry(cuffProfile.map(p => new THREE.Vector2(...p)), 28), cuff, wrist.toArray());
+     sleeveEnd.quaternion.setFromUnitVectors(V(0, 1, 0), direction);
+-    add(upper, handGeometry(side), skin, [side * .065, .291, .353], undefined, [0, -side * .12, side * .08], true, false);
+-    // Three short seams describe curled fingers on the single palm sculpture.
+-    for (let i = 0; i < 3; i++) curveTube(upper, skinCrease, [[side * .055, .305 - i * .013, .381], [side * .066, .304 - i * .013, .384], [side * .074, .302 - i * .013, .380]], .00065, 8, 5, false).receiveShadow = false;
++    const hand = subgroup(upper, [side * .065, .291, .353]); hand.rotation.set(0, -side * .12, side * .08);
++    const handSdf = handSurface(side);
++    add(hand, handGeometry(handSdf), skin, undefined, undefined, undefined, true, false);
++    // The creases lie on the same curved knuckles, rather than hovering on a
++    // fixed front plane as the hand wraps around the cocoa cup.
++    for (const y of [.012, -.001, -.014]) {
++      const points = [-.014, -.007, 0, .007, .014].map(x => {
++        const yy = y - .0012 * (1 - (x / .014) ** 2);
++        return [x, yy, handFront(handSdf, x, yy) + .0002];
++      });
++      curveTube(hand, skinCrease, points, .00045, 16, 5, false).receiveShadow = false;
++    }
+   }
+   add(upper, new THREE.TorusGeometry(.073, .026, 16, 48), scarf, [0, .590, -.008], [1.22, 1, 1], [Math.PI / 2 + .035, 0, .07]);
+   sweep(upper, scarf, [[.067, .585, .055], [.083, .519, .107], [.071, .447, .132], [.048, .382, .135]], [.033, .034, .034, .029], .31, 28, 16);
+--- a/src/cabin.js
++++ b/src/cabin.js
+@@ -536,21 +536,35 @@
+   // Handmade cocoa service: glazed ceramic, embroidered coaster and warm steam.
+   const coasterMat = new THREE.MeshStandardMaterial({ map: knitTexture('#d7bd8d'), roughness: 1 });
+   mesh(new THREE.CylinderGeometry(0.105, 0.107, 0.007, 40), coasterMat, 3.35, top + 0.029, -0.55, room);
+-  const mug = new THREE.Group(); mug.name = 'cabin-cocoa-mug'; mug.position.set(3.35, top + 0.033, -0.55); mug.scale.setScalar(1.45); mug.rotation.y = 0.4; room.add(mug);
++  const mug = new THREE.Group(); mug.name = 'cabin-cocoa-mug'; mug.position.set(3.35, top + .0325, -0.55); mug.scale.setScalar(1.45); mug.rotation.y = 0.4; room.add(mug);
+   const mugMat = new THREE.MeshStandardMaterial({ color: 0x963744, roughness: 0.28 });
++  mugMat.name = 'cocoa-glazed-ceramic';
+   // Turned pottery profile: rounded foot, gently swelling wall, a rolled lip,
+   // and an inner wall that continues all the way into the closed cup bottom.
+   const mugProfile=[[0,.003],[.035,.003],[.041,.005],[.045,.011],[.048,.027],[.050,.072],[.051,.101],[.0505,.109],[.049,.113],[.047,.115],[.045,.113],[.044,.109],[.0445,.101],[.043,.072],[.041,.026],[.037,.017],[0,.017]].map(p=>new THREE.Vector2(...p));
+   const lathe = new THREE.LatheGeometry(mugProfile,48);
+   mesh(lathe, mugMat, 0, 0, 0, mug);
+-  const mugRim = mesh(new THREE.TorusGeometry(.047,.0018,8,48),M.cream,0,.1135,0,mug);mugRim.rotation.x=Math.PI/2;
+-  const mugFoot=mesh(new THREE.TorusGeometry(.035,.003,8,40),mugMat,0,.002,0,mug);mugFoot.rotation.x=Math.PI/2;
++  const rimProfile = [[.0508,.109],[.0493,.113],[.047,.1153],[.0447,.113],[.0437,.109]].map(p => new THREE.Vector2(...p));
++  mesh(new THREE.LatheGeometry(rimProfile, 48), M.cream, 0, 0, 0, mug);
++  const mugFoot=mesh(new THREE.TorusGeometry(.035,.003,8,40),mugMat,0,.003,0,mug);mugFoot.rotation.x=Math.PI/2;
+   const handleCurve=new THREE.CatmullRomCurve3([
+     new THREE.Vector3(.046,.092,0),new THREE.Vector3(.074,.094,0),new THREE.Vector3(.087,.076,0),
+     new THREE.Vector3(.084,.050,0),new THREE.Vector3(.070,.035,0),new THREE.Vector3(.045,.035,0),
+   ]);
+-  mesh(new THREE.TubeGeometry(handleCurve,32,.0075,10),mugMat,0,0,0,mug);
+-  for(const y of [.091,.035]){const join=mesh(new THREE.SphereGeometry(.010,12,8),mugMat,.047,y,0,mug);join.scale.set(.7,1,1);}
++  // The handle flares into the cup at both ends instead of using separate
++  // spherical join pieces, preserving a clear opening for fingers.
++  const handleGeometry = new THREE.TubeGeometry(handleCurve, 32, .0075, 10);
++  const hp = handleGeometry.attributes.position;
++  for (let ring = 0; ring <= 32; ring++) {
++    const t = ring / 32, center = handleCurve.getPointAt(t);
++    const flare = 1 + .48 * (Math.exp(-t * 16) + Math.exp(-(1 - t) * 16));
++    for (let j = 0; j <= 10; j++) {
++      const i = ring * 11 + j, point = new THREE.Vector3().fromBufferAttribute(hp, i).sub(center).multiplyScalar(flare).add(center);
++      hp.setXYZ(i, point.x, point.y, point.z);
++    }
++  }
++  handleGeometry.computeVertexNormals();
++  mesh(handleGeometry, mugMat, 0, 0, 0, mug);
+   const cocoaMat=new THREE.MeshStandardMaterial({color:0x4a2414,roughness:.23});
+   mesh(new THREE.CircleGeometry(.044,40),cocoaMat,0,.098,0,mug).rotation.x=-Math.PI/2;
+   const meniscus=mesh(new THREE.TorusGeometry(.0426,.0013,6,40),cocoaMat,0,.0987,0,mug);meniscus.rotation.x=Math.PI/2;
+--- a/src/bed.js
++++ b/src/bed.js
+@@ -1,5 +1,5 @@
+ import * as THREE from 'three';
+-import { rnd, rr, srand, mesh, rbox, makeInteractive, addBoxCollider, knitTexture, canvasTex, noiseSpeckle, state, easeInOut } from './util.js';
++import { rnd, rr, srand, mesh, rbox, makeInteractive, addBoxCollider, knitTexture, canvasTex, noiseSpeckle, state, easeInOut, roundedRectPath } from './util.js';
+ import { M } from './cabin.js';
+ import { sfxSoft, sfxPop, sfxBell } from './audio.js';
+ 
+@@ -35,10 +35,18 @@
+   const { w, len, top } = BED;
+   // platform
+   mesh(rbox(w + 0.08, 0.36, len + 0.08, 0.04), M.walnut, 0, 0.2, 0, g);
++  mesh(rbox(w - .12, .04, len - .12, .012), M.copperDark, 0, .02, 0, g).name = 'bed-grounded-plinth';
+   mesh(rbox(w + 0.1, 0.04, len + 0.1, 0.015), M.copperDark, 0, 0.39, 0, g);
+   mesh(new THREE.BoxGeometry(0.012, 0.012, len - 0.1), M.amberSoft, w / 2 + 0.05, 0.06, 0, g, { cast: false });
+   // mattress
+   mesh(rbox(w, 0.2, len, 0.07, 3), new THREE.MeshStandardMaterial({ color: 0xe9dcc6, roughness: 0.95 }), 0, 0.5, 0, g);
++  const mattressBinding = new THREE.MeshStandardMaterial({ color: 0xd8c6aa, roughness: 1 });
++  for (const y of [.445, .555]) {
++    const path = roundedRectPath(w - .01, len - .01, .065).getPoints(64).map(p => new THREE.Vector3(p.x, y, p.y));
++    if (path[0].distanceToSquared(path[path.length - 1]) < 1e-12) path.pop();
++    const trim = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path, true), 96, .0025, 5, true), mattressBinding, 0, 0, 0, g, { cast: false });
++    trim.name = 'bed-mattress-binding';
++  }
+   // headboard (window side, -z)
+   mesh(rbox(w + 0.14, 1.1, 0.1, 0.04), M.copperDark, 0, 0.75, -len / 2 - 0.08, g);
+   const headboardLinen = new THREE.MeshStandardMaterial({ map: knitTexture('#cdb08a'), roughness: 1 });
+--- a/src/tree.js
++++ b/src/tree.js
+@@ -1,6 +1,7 @@
+ import * as THREE from 'three';
+ import { rnd, rr, srand, mesh, makeInteractive, addCircleCollider, starShape, starFlareTexture, knitTexture, radialSprite, canvasTex, state } from './util.js';
+ import { candyCane } from './cabin.js';
++import { Batcher } from './batch.js';
+ import { sfxBell, sfxSoft } from './audio.js';
+ 
+ export const TREE = { x: 3.05, z: -2.45, H: 2.75, R: 0.92 };
+@@ -47,7 +48,8 @@
+   const skirtTrim = mesh(new THREE.TorusGeometry(0.94, 0.018, 8, 64), new THREE.MeshStandardMaterial({ color: 0xd3b17a, roughness: 0.78 }), 0, 0.008, 0, g);
+   skirtTrim.rotation.x = Math.PI / 2;
+   // trunk
+-  mesh(new THREE.CylinderGeometry(0.06, 0.09, H * 0.7, 10), new THREE.MeshStandardMaterial({ color: 0x3b2614, roughness: 0.9 }), 0, H * 0.35, 0, body);
++  const branchMat = new THREE.MeshStandardMaterial({ color: 0x3b2614, roughness: .9 });
++  mesh(new THREE.CylinderGeometry(.022, .09, H - .04, 10), branchMat, 0, (H - .04) / 2, 0, body);
+ 
+   // inner mass tiers
+   const massMat = new THREE.MeshStandardMaterial({ color: 0x15392a, roughness: 0.95 });
+@@ -153,6 +155,25 @@
+   const ballCols = [0x9e2630, 0xc9a86c, 0xe8dcc4, 0x8f3043, 0x69806a];
+   const balls = new THREE.InstancedMesh(ballGeo, ballMat, 58);
+   const caps = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.014, 0.017, 0.014, 8), ribbonGold, 58);
++  const branchBatch = new Batcher();
++  const anchors = [];
++  const meshTop = object => {
++    object.updateMatrix();
++    const positions = object.geometry.attributes.position, top = new THREE.Vector3(0, -Infinity, 0), point = new THREE.Vector3();
++    for (let i = 0; i < positions.count; i++) {
++      point.fromBufferAttribute(positions, i).applyMatrix4(object.matrix);
++      if (point.y > top.y) top.copy(point);
++    }
++    return top;
++  };
++  function hangFromBranch(itemTop) {
++    const anchor = itemTop.clone().add(new THREE.Vector3(0, .025, 0));
++    const root = new THREE.Vector3(0, Math.min(H - .045, anchor.y + .035), 0);
++    const middle = root.clone().lerp(anchor, .6).add(new THREE.Vector3(0, .018, 0));
++    branchBatch.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([root, middle, anchor]), 8, .0045, 5), branchMat);
++    branchBatch.add(new THREE.CylinderGeometry(.0008, .0008, .025, 4), ribbonGold, [anchor.x, anchor.y - .0125, anchor.z]);
++    anchors.push({ branch: anchor.toArray(), item: itemTop.toArray() });
++  }
+   for (let i = 0; i < 58; i++) {
+     const sfc = surface[Math.floor(rnd() * surface.length)];
+     const sc = rr(0.7, 1.4) * (1 - sfc.h / H * 0.4);
+@@ -160,6 +181,7 @@
+     mtx.compose(bp, q.identity(), s.set(sc, sc, sc));
+     balls.setMatrixAt(i, mtx); balls.setColorAt(i, col.set(ballCols[i % ballCols.length]));
+     bp.y += 0.057 * sc; mtx.compose(bp, q, s); caps.setMatrixAt(i, mtx);
++    hangFromBranch(bp.clone().add(new THREE.Vector3(0, .007 * sc, 0)));
+   }
+   balls.castShadow = true; body.add(balls, caps);
+ 
+@@ -169,6 +191,7 @@
+     const cc = candyCane(0.13);
+     cc.position.set(Math.cos(sfc.a) * sfc.r, sfc.h - 0.1, Math.sin(sfc.a) * sfc.r);
+     cc.rotation.y = -sfc.a + Math.PI / 2; body.add(cc);
++    hangFromBranch(meshTop(cc));
+   }
+   // 3D snowflake ornaments
+   const flakeShape = new THREE.Shape();
+@@ -179,6 +202,7 @@
+     const sfc = surface[Math.floor(rnd() * surface.length)];
+     const f = mesh(flakeGeo, flakeMat, Math.cos(sfc.a) * (sfc.r + 0.02), sfc.h - 0.05, Math.sin(sfc.a) * (sfc.r + 0.02), body);
+     f.rotation.y = -sfc.a + Math.PI / 2;
++    hangFromBranch(meshTop(f));
+   }
+   // metal bells (detachable)
+   const bellProfile = [];
+@@ -199,7 +223,10 @@
+     bell.scale.setScalar(1.15);
+     body.add(bell);
+     bells.push({ obj: bell, home, attached: true, parent: body, freq: 1200 + i * 90 });
+-  }
++    hangFromBranch(home.clone().add(new THREE.Vector3(0, .088 * 1.15, 0)));
++  }
++  branchBatch.build(body, 'cabin-fir-branches-and-hangers');
++  body.userData.ornamentAnchors = anchors;
+ 
+   // topper star
+   const starGeo = new THREE.ExtrudeGeometry(starShape(0.15, 0.065), { depth: 0.04, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 });
+--- a/src/gifts.js
++++ b/src/gifts.js
+@@ -4,6 +4,7 @@
+ import { sfxBurst, sfxSoft } from './audio.js';
+ import { createPlush } from './plush.js';
+ import { loadModelAsset } from './model-assets.js';
++import { Batcher } from './batch.js';
+ 
+ // 6 blind-box gifts, scattered naturally (not in a line) — spaced ≥1.3 m apart so opened toys never overlap a closed box
+ export const GIFT_DEFS = [
+@@ -34,6 +35,40 @@
+   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+   geometry.setIndex(indices); geometry.computeVertexNormals();
+   return geometry;
++}
++
++// A loose ribbon lies on the lid, rolls over its actual rounded edge, then
++// rests against the side. Both raised hems use the same surface points.
++function laidRibbonTail(depth, side, top) {
++  const rows = 44, pos = [], uv = [], indices = [], edges = [[], []];
++  for (let i = 0; i <= rows; i++) {
++    const t = i / rows;
++    let x, y, z;
++    if (t <= .78) {
++      const u = t / .78;
++      x = side * (.008 + .030 * Math.sin(u * Math.PI / 2));
++      y = top + .004 + .011 * (1 - u) ** 4;
++      z = side * (.010 + (depth / 2 - .007) * u);
++    } else if (t <= .90) {
++      const a = (t - .78) / .12 * Math.PI / 2;
++      x = side * .038; y = top + .004 - .009 * (1 - Math.cos(a));
++      z = side * (depth / 2 + .003 + .009 * Math.sin(a));
++    } else {
++      x = side * .038; y = top - .005 - .029 * (t - .90) / .10;
++      z = side * (depth / 2 + .012);
++    }
++    for (const [edge, sign] of [-1, 1].entries()) {
++      const p = new THREE.Vector3(x + sign * .013, y, z);
++      pos.push(...p.toArray()); uv.push((sign + 1) / 2, t);
++      edges[edge].push(p);
++    }
++    if (i < rows) { const a = i * 2; indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
++  }
++  const geometry = new THREE.BufferGeometry();
++  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
++  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
++  geometry.setIndex(indices); geometry.computeVertexNormals();
++  return { geometry, edges };
+ }
+ 
+ export function buildGifts(scene, fx, manifest = {}) {
+@@ -57,8 +92,8 @@
+       mesh(rbox(pw, hb, pd, 0.004), boxMat, 0, hb / 2, 0, pivot);
+       // ribbon strip running up the outside of the panel
+       const out = 0.0075;
+-      if (axis === 'x') mesh(new THREE.BoxGeometry(0.045, hb, 0.004), ribMat, 0, hb / 2, sign * out, pivot);
+-      else mesh(new THREE.BoxGeometry(0.004, hb, 0.045), ribMat, -sign * out, hb / 2, 0, pivot);
++      if (axis === 'x') mesh(new THREE.BoxGeometry(.039, hb, .004), ribMat, 0, hb / 2, sign * out, pivot);
++      else mesh(new THREE.BoxGeometry(.004, hb, .039), ribMat, -sign * out, hb / 2, 0, pivot);
+       panels.push({ pivot, axis, sign });
+     };
+     mkPanel(0, dd / 2 - th / 2, w, th, 'x', 1);
+@@ -75,11 +110,15 @@
+     mesh(new THREE.BoxGeometry(w + .026, lidHeight + .004, .039), ribMat, 0, lidHeight / 2 - .003, 0, lid);
+     mesh(new THREE.BoxGeometry(.039, lidHeight + .004, dd + .026), ribMat, 0, lidHeight / 2 - .003, 0, lid);
+     const span = Math.min(w, dd) * .29;
++    const hems = new Batcher();
+     for (const s of [-1, 1]) {
+       const loop = foldedBowRibbon([[0, 0, 0], [s * span * .38, span * .46, -.006], [s * span * .90, span * .57, 0], [s * span, span * .28, .006], [s * span * .58, span * .08, .010], [0, 0, 0]], .034);
+       const l = mesh(loop, ribMat, 0, lidTop + .012, 0, lid); l.name = 'gift-folded-bow';
+-      const tail = mesh(rbox(.026, .003, dd * .34, .001), ribMat, s * .025, lidTop + .004, s * dd * .20, lid); tail.rotation.y = s * .28;
+-    }
++      const tail = laidRibbonTail(dd, s, lidTop);
++      mesh(tail.geometry, ribMat, 0, 0, 0, lid).name = 'gift-laid-ribbon-tail';
++      for (const edge of tail.edges) hems.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 44, .00065, 3), ribMat);
++    }
++    hems.build(lid, 'gift-ribbon-hems');
+     mesh(rbox(.037, .025, .032, .008, 3), ribMat, 0, lidTop + .014, 0, lid);
+     scene.add(g);
+     const gift = {
+--- a/src/roseplanet.js
++++ b/src/roseplanet.js
+@@ -107,6 +107,13 @@
+     anchor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+     anchor.rotateY(yaw); anchor.add(obj); parent.add(anchor); return anchor;
+   };
++  // Small contact-sensitive props use the exact ellipsoid tangent. Keeping this
++  // local to feet/chair leaves the established shed and can transforms intact.
++  const placeGrounded = (obj,x,z,yaw=0,parent=fixed) => {
++    const anchor=place(obj,x,z,.001,yaw,parent);
++    anchor.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),navigation.normalAt(x,z));
++    anchor.rotateY(yaw);return anchor;
++  };
+ 
+   const terrain = new THREE.SphereGeometry(R, 104, 72), pos = terrain.attributes.position, v = new THREE.Vector3();
+   for (let i = 0; i < pos.count; i++) {
+@@ -283,15 +290,15 @@
+   }
+ 
+   // A chair for the forty-four sunsets, with a little prince and his fox nearby.
+-  const chair = new THREE.Group(); place(chair,-3.55,.35,0,-.9);
++  const chair = new THREE.Group(); placeGrounded(chair,-3.55,.35,-.9);
+   for (let i=0;i<4;i++) box(chair,mat.wood,.48,.035,.085,0,.42,-.16+i*.105);
+   for(const x of [-.2,.2])for(const z of [-.18,.18])rod(chair,mat.darkWood,[x,.03,z],[x,.43,z],.027);
+   for(const x of [-.2,.2])rod(chair,mat.darkWood,[x,.4,-.18],[x,.94,-.29],.025);
+   for(let i=0;i<3;i++){const b=box(chair,mat.wood,.45,.09,.03,0,.62+i*.12,-.22-i*.025);b.rotation.x=-.18;}
+   // Human-scale story characters, independently authored for close-up inspection.
+   // The rose is now below the prince's shoulder instead of towering over him.
+-  const prince=createPrince();place(prince,-2.1,-.05,.006,.30,root);
+-  const fox=createFox();place(fox,-2.35,1.05,.008,-.18,root);
++  const prince=createPrince();placeGrounded(prince,-2.1,-.05,.30,root);
++  const fox=createFox();placeGrounded(fox,-2.35,1.05,-.18,root);
+ 
+   // A real little potting shed, with warm window, scalloped roof and hanging lantern.
+   const shed=new THREE.Group();place(shed,2.8,.25,0,-.35);
+--- a/src/story-characters.js
++++ b/src/story-characters.js
+@@ -20,6 +20,16 @@
+ function add(g,geo,mat,p=[0,0,0],s=[1,1,1]){const m=new THREE.Mesh(geo,mat);m.position.set(...p);m.scale.set(...s);g.add(m);return m;}
+ function ball(g,mat,p,s){return add(g,sphere,mat,p,s);}
+ function stitch(g,mat,points,r=.0025){return add(g,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),Math.max(12,points.length*6),r,6),mat);}
++// A rounded fabric panel is fitted to the garment underneath; its bevel adds
++// a soft fold without a floating flat triangle or a hard plastic edge.
++function clothPanel(g,mat,outline,surface){
++  const shape=new THREE.Shape(),points=outline.map(p=>new THREE.Vector2(...p));
++  const first=points[points.length-1].clone().add(points[0]).multiplyScalar(.5);shape.moveTo(first.x,first.y);
++  points.forEach((p,i)=>{const next=points[(i+1)%points.length],mid=p.clone().add(next).multiplyScalar(.5);shape.quadraticCurveTo(p.x,p.y,mid.x,mid.y);});shape.closePath();
++  const geo=new THREE.ExtrudeGeometry(shape,{depth:.004,bevelEnabled:true,bevelSize:.003,bevelThickness:.003,bevelSegments:3,steps:1,curveSegments:8}),pos=geo.attributes.position;
++  for(let i=0;i<pos.count;i++)pos.setZ(i,surface(pos.getX(i),pos.getY(i))[2]+pos.getZ(i)+.001);
++  geo.computeVertexNormals();return add(g,geo,mat);
++}
+ function finish(g){
+   g.updateMatrixWorld(true);const batches=new Map();
+   g.traverse(o=>{if(!o.isMesh)return;let geo=o.geometry.clone();geo.applyMatrix4(o.matrixWorld);if(geo.index)geo=geo.toNonIndexed();if(!geo.attributes.uv)geo.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count*2),2));const a=batches.get(o.material)||[];a.push(geo);batches.set(o.material,a);});
+@@ -129,9 +139,9 @@
+   return Math.sqrt((wx-vx*t)**2+(wy-vy*t)**2+(wz-vz*t)**2)-(ra+(rb-ra)*t);
+ }
+ const sculptCache=new Map();
+-function sculpt(key,ellipsoids,capsules,bounds,paint){
++function sculpt(key,ellipsoids,capsules,bounds,paint,resolution=76){
+   if(sculptCache.has(key))return sculptCache.get(key);
+-  const N=76,min=new THREE.Vector3(...bounds[0]),max=new THREE.Vector3(...bounds[1]),span=max.clone().sub(min),center=min.clone().add(max).multiplyScalar(.5),mc=new MarchingCubes(N,thread(0xffffff),false,false,60000);mc.isolation=0;
++  const N=resolution,min=new THREE.Vector3(...bounds[0]),max=new THREE.Vector3(...bounds[1]),span=max.clone().sub(min),center=min.clone().add(max).multiplyScalar(.5),mc=new MarchingCubes(N,thread(0xffffff),false,false,60000);mc.isolation=0;
+   const smooth=(a,b,k)=>{const h=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-h*h*k*.25;};
+   for(let z=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+     const px=min.x+x/N*span.x,py=min.y+y/N*span.y,pz=min.z+z/N*span.z;let d=10;
+@@ -168,17 +178,19 @@
+     coatPos.setXYZ(i,x,y+notch,z*.70);
+   }
+   coatGeo.computeVertexNormals();add(g,coatGeo,green);
+-  for(const side of[-1,1]){
+-    ball(g,boot,[side*.105,.078,.060],[.079,.078,.107]);
++  const bootGeo=sculpt('prince-boot-r2',[[0,.078,.060,.079,.078,.107],[0,.142,.020,.060,.064,.064]],[],[[-.09,-.008,-.08],[.09,.22,.18]],undefined,42);
++  const cuffProfile=[[.051,-.022],[.060,-.018],[.062,-.008],[.062,.010],[.059,.021],[.052,.022],[.050,.012],[.050,-.011],[.051,-.022]].map(p=>new THREE.Vector2(...p));
++  for(const side of[-1,1]){
++    add(g,bootGeo,boot,[side*.105,0,0]);
+     stitch(g,seam,[[side*.105-.055,.047,.125],[side*.105-.025,.035,.153],[side*.105+.025,.035,.153],[side*.105+.055,.047,.125]],.002);
+-    const cuff=add(g,new THREE.CylinderGeometry(.058,.058,.033,28),lightGreen,[side*.245,.547,.045]);cuff.rotation.z=side*.30;
+-    const cuffSeam=add(cuff,new THREE.TorusGeometry(.058,.0012,6,32),greenThread,[0,-.010,0]);cuffSeam.rotation.x=Math.PI/2;
+-    ball(g,skin,[side*.252,.489,.051],[.053,.065,.049]);ball(g,skin,[side*.215,.506,.080],[.027,.034,.026]);
++    const cuff=add(g,new THREE.LatheGeometry(cuffProfile,32),lightGreen,[side*.245,.547,.045]);cuff.rotation.z=side*.30;
++    const cuffSeam=add(cuff,new THREE.TorusGeometry(.061,.0012,6,32),greenThread,[0,-.010,0]);cuffSeam.rotation.x=Math.PI/2;
++    const mitten=sculpt(`prince-mitten-r2-${side}`,[[0,0,0,.053,.065,.049],[-side*.035,.017,.029,.027,.034,.027]],[],[[-.083,-.072,-.056],[.083,.073,.068]],undefined,38);
++    add(g,mitten,skin,[side*.252,.489,.051]);
+   }
+   ball(g,skin,[0,.942,0],[.076,.072,.070]);
+-  // Enesco's officially licensed cloth doll and the classic Barrado plush inform
+-  // the quiet embroidered expression, soft cheeks and gently tousled gold hair.
+-  // A little fullness below the eyes keeps the face childlike without enlarging it.
++  // The authored cloth face keeps quiet embroidery and a little fullness below
++  // the eyes, rather than adding rigid facial pieces.
+   const headGeo=new THREE.SphereGeometry(1,64,46),hp=headGeo.attributes.position,colors=[],base=new THREE.Color(0xf1d7b6),pink=new THREE.Color(0xe4a698),c=new THREE.Color();
+   const headProfile=y=>({x:.244*(1+.035*Math.exp(-(((y+.24)/.38)**2))-.055*Math.max(0,-y)**2),z:.216*(1+.025*Math.exp(-(((y+.20)/.42)**2)))});
+   for(let i=0;i<hp.count;i++){
+@@ -198,10 +210,17 @@
+   // A small stuffed nose and a shallow, slightly uneven stitched smile.
+   ball(g,skin,face(.001,1.124,-.001),[.011,.010,.011]);
+   stitch(g,smileThread,[face(-.029,1.096),face(-.014,1.088),face(.002,1.087),face(.018,1.091),face(.031,1.100)],.0022);
+-  // An understated cap anchors six soft, swept locks; the silhouette stays the
+-  // same height as the previous doll while the fringe is less mechanically even.
+-  const capGeo=new THREE.SphereGeometry(1,48,28,0,Math.PI*2,0,Math.PI*.62),cp=capGeo.attributes.position;
+-  for(let i=0;i<cp.count;i++){const x=cp.getX(i),y=cp.getY(i),z=cp.getZ(i),phi=Math.atan2(z,x),front=Math.max(0,Math.sin(phi)),theta=Math.acos(Math.min(1,Math.max(-1,y)))/(Math.PI*.62)*(1.91-.65*front*front);cp.setXYZ(i,Math.cos(phi)*Math.sin(theta)*.249,Math.cos(theta)*.239,Math.sin(phi)*Math.sin(theta)*.222);}capGeo.computeVertexNormals();add(g,capGeo,hair,[0,1.155,-.005]);
++  // A continuous scalloped hairline backs every fringe. The broad locks are
++  // shallow overlapping felt, embedded into the cap at both ends, so adjacent
++  // pieces no longer read as separate blocks with pointed gaps.
++  const capGeo=new THREE.SphereGeometry(1,64,36,0,Math.PI*2,0,Math.PI*.62),cp=capGeo.attributes.position;
++  for(let i=0;i<cp.count;i++){
++    const x=cp.getX(i),y=cp.getY(i),z=cp.getZ(i),phi=Math.atan2(z,x),front=Math.max(0,Math.sin(phi));
++    const end=1.91-.65*front*front+front*front*(.045*Math.sin(phi*5+.2)+.025*Math.sin(phi*3-1.1));
++    const theta=Math.acos(Math.min(1,Math.max(-1,y)))/(Math.PI*.62)*end;
++    const ridge=.0035*Math.pow(Math.max(0,Math.cos(phi*7+theta*1.2)),6)*Math.sin(theta)**2;
++    cp.setXYZ(i,Math.cos(phi)*Math.sin(theta)*(.249+ridge),Math.cos(theta)*(.239+ridge),Math.sin(phi)*Math.sin(theta)*(.222+ridge));
++  }capGeo.computeVertexNormals();add(g,capGeo,hair,[0,1.155,-.005]);
+   const locks=[
+     [[[-.178,1.308,.080],[-.196,1.274,.116],[-.196,1.222,.133],[-.181,1.191,.137]],.030,hair],
+     [[[-.121,1.353,.078],[-.142,1.316,.140],[-.133,1.259,.183],[-.105,1.219,.194]],.037,hairLight],
+@@ -210,9 +229,9 @@
+     [[[.092,1.363,.055],[.096,1.326,.125],[.123,1.277,.172],[.161,1.239,.166]],.034,hair],
+     [[[.163,1.318,.061],[.190,1.285,.103],[.202,1.235,.115],[.196,1.204,.120]],.027,hairLight],
+   ];
+-  for(const[points,width,mat]of locks){
+-    const fitted=points.map(([x,y],i)=>[x,y,.222*Math.sqrt(Math.max(0,1-(x/.249)**2-((y-1.155)/.239)**2))-.005+(i===0||i===points.length-1?.001:.006)]);
+-    paddedLock(g,mat,fitted,width,.013);
++  for(const[points,width]of locks){
++    const fitted=points.map(([x,y],i)=>[x,y,.222*Math.sqrt(Math.max(0,1-(x/.249)**2-((y-1.155)/.239)**2))-.005+(i===0||i===points.length-1?-.003:.001)]);
++    paddedLock(g,hair,fitted,width*1.10,.006);
+   }
+   // One swept tuft grows out of the cap; its broad middle overlaps the crown.
+   paddedLock(g,hairLight,[[-.045,1.346,.092],[-.035,1.378,.067],[-.004,1.402,.040],[.035,1.408,.022]],.031,.014);
+@@ -221,7 +240,7 @@
+   const jacketFace=(x,y,lift=.0025)=>[x,y,.135*Math.sqrt(Math.max(0,1-(x/.195)**2-((y-.667)/.255)**2))+lift];
+   stitch(g,greenThread,[jacketFace(0,.861),jacketFace(0,.76),jacketFace(0,.65),jacketFace(0,.526)],.0018);
+   for(const side of[-1,1]){
+-    stitch(g,greenThread,[jacketFace(side*.058,.862),jacketFace(side*.063,.831),jacketFace(side*.025,.807)],.0016);
++    clothPanel(g,lightGreen,[[side*.044,.914],[side*.103,.876],[side*.060,.824],[side*.018,.860]],jacketFace);
+     stitch(g,greenThread,[jacketFace(side*.066,.720),jacketFace(side*.097,.712),jacketFace(side*.125,.720)],.0015);
+   }
+   for(const y of[.819,.741,.663]){
+--- a/src/roof.js
++++ b/src/roof.js
+@@ -132,6 +132,11 @@
+   const ribs = 13;
+   for (let i = 0; i <= ribs - 1; i++) {
+     const x = cx - halfL + i * DOME.len / 12;
++    const wirePoints = Array.from({ length: 33 }, (_, n) => {
++      const a = n / 32 * Math.PI;
++      return new THREE.Vector3(x, FY - .06 + Math.sin(a) * (R - .12), cz + Math.cos(a) * (R - .12));
++    });
++    B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wirePoints), 40, .0045, 4), M.copperDark, [0, 0, 0], [0, 0, 0], [1, 1, 1], { cast: false });
+     for (let k = 1; k < 16; k++) {
+       const a = (k / 16) * Math.PI;
+       ribBulbs.push([x, FY - 0.06 + Math.sin(a) * (R - 0.12), cz + Math.cos(a) * (R - 0.12)]);
+@@ -142,6 +147,13 @@
+     const x = cx - halfL + k * DOME.len / 60;
+     const sag = Math.sin((k % 5) / 5 * Math.PI) * 0.12;
+     ribBulbs.push([x, FY + Math.sqrt(R * R - off * off) - 0.2 - sag, cz + off]);
++  }
++  for (const off of [-.9, .9]) {
++    const cord = Array.from({ length: 121 }, (_, k) => {
++      const u = k / 2, sag = Math.sin((u % 5) / 5 * Math.PI) * .12;
++      return new THREE.Vector3(cx - halfL + u * DOME.len / 60, FY + Math.sqrt(R * R - off * off) - .2 - sag, cz + off);
++    });
++    B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cord), 180, .004, 4), M.copperDark, [0, 0, 0], [0, 0, 0], [1, 1, 1], { cast: false });
+   }
+   const rb = new THREE.InstancedMesh(new THREE.SphereGeometry(0.016, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), ribBulbs.length);
+   ribBulbs.forEach((p, i) => { mtx.makeTranslation(p[0], p[1], p[2]); rb.setMatrixAt(i, mtx); rb.setColorAt(i, col.setRGB(1, 0.66, 0.3).multiplyScalar(1.1 + (i % 3) * 0.15)); });
+--- a/src/roof-botany.js
++++ b/src/roof-botany.js
+@@ -210,6 +210,19 @@
+     }
+     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(indices); geo.computeVertexNormals();
+     B.add(geo, foliage[level % foliage.length]);
++    // Short sprays emerge from the bough surface, breaking up the smooth core.
++    // Each starts slightly inside the envelope so the roots cannot float.
++    for (let spray = 0; spray < 560 - level * 58; spray++) {
++      const angle = spray * 2.399963 + level, u = rr(.09, .86);
++      let ring = 0;
++      while (ring < profile.length - 2 && u > profile[ring + 1][0]) ring++;
++      const [y0, r0] = profile[ring], [y1, r1] = profile[ring + 1];
++      const reach = tier.r * THREE.MathUtils.lerp(r0, r1, (u - y0) / (y1 - y0)) * modulation(tier, angle);
++      const root = V(Math.cos(angle) * (reach - .007), tier.y + tier.h * u, Math.sin(angle) * (reach - .007));
++      const direction = V(Math.cos(angle), .42 + .22 * Math.sin(angle * 4), Math.sin(angle)).normalize();
++      const q = new THREE.Quaternion().setFromUnitVectors(UP, direction), size = rr(.52, .82) * (1 - level * .06);
++      needles.add(root, q, V(size, size, size), colors[(spray + level) % colors.length]);
++    }
+     for (let b = 0; b < tier.branches; b++) {
+       const a = (b * Math.PI * 2 - tier.phase) / tier.branches;
+       const reach = tier.r * modulation(tier, a);
+--- a/src/ship.js
++++ b/src/ship.js
+@@ -302,7 +302,10 @@
+   }
+   const nozX = trussB + 8.8;
+   const nozPts = []; for (let i = 0; i <= 16; i++) { const t = i / 16; nozPts.push(new THREE.Vector2(2.2 + Math.pow(t, 1.6) * 1.9, t * 4)); }
+-  const noz = new THREE.LatheGeometry(nozPts, 40); noz.rotateZ(-Math.PI / 2);
++  // Rolled nozzle lip and an inner liner form a closed, physical shell.
++  nozPts.push(new THREE.Vector2(4.14, 4.04), new THREE.Vector2(4.02, 4.08));
++  for (let i = 16; i >= 0; i--) { const t = i / 16; nozPts.push(new THREE.Vector2(2.2 + Math.pow(t, 1.6) * 1.9 - .10, t * 4)); }
++  const noz = new THREE.LatheGeometry(nozPts, 48); noz.rotateZ(-Math.PI / 2);
+   B.add(noz, copperDark, [nozX, 1.6, 4.5]);
+   B.add(new THREE.CircleGeometry(2.3, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffa860).multiplyScalar(2.2) }), [nozX + 0.3, 1.6, 4.5], [0, Math.PI / 2, 0], [1, 1, 1], { cast: false });
+   // small side engines

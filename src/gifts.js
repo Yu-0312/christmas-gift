@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { SplatMesh, dyno } from '@sparkjsdev/spark';
-import { rnd, rr, srand, rbox, mesh, plaidTexture, makeInteractive, interactives, state, easeOutElastic, easeOutBack } from './util.js';
+import { rnd, rr, srand, rbox, mesh, plaidTexture, makeInteractive, interactives, state, easeOutElastic, easeOutBack, canvasTex, roundedRectShape } from './util.js';
 import { sfxBurst, sfxSoft } from './audio.js';
 import { createPlush } from './plush.js';
+import { createLegacyPlush } from './legacy-plush.js';
+import { tr, registerTextTexture } from './i18n.js';
 import { loadModelAsset } from './model-assets.js';
+import { Batcher } from './batch.js';
+import { fabricRelief } from './cabin.js';
 
-// 6 blind-box gifts, scattered naturally (not in a line) — spaced ≥1.3 m apart so opened toys never overlap a closed box
+// The refined six retain their indices. Six original ZIP designs are additional
+// gifts, placed in the open cabin areas without changing furniture collision.
 export const GIFT_DEFS = [
   { pos: [1.85, -2.65], size: [0.46, 0.38, 0.42], rot: 0.35, plaid: ['#7c1f1d', '#d8b46a', '#f0e2c4'], ribbon: 0xe8cf93, toy: 'owl', name: '聖誕雪鴞', v: { holiday: true } },
   { pos: [2.25, -1.2], size: [0.34, 0.3, 0.34], rot: -0.5, plaid: ['#2f4a37', '#b2342b', '#e9d7b0'], ribbon: 0xb3262a, toy: 'bear', name: '圍巾輕鬆熊', v: { accCol: 0x9c3028 } },
@@ -13,13 +18,86 @@ export const GIFT_DEFS = [
   { pos: [0.08, -1.45], size: [0.3, 0.34, 0.3], rot: -0.2, plaid: ['#e9dcc2', '#9c2a22', '#3b5a40'], ribbon: 0xc9a24a, toy: 'owl', name: '依依的雪鴞', v: {} },
   { pos: [-0.65, -2.45], size: [0.4, 0.24, 0.34], rot: 0.15, plaid: ['#5b1f2e', '#d9b26a', '#e9d7b0'], ribbon: 0xe0c27c, toy: 'bear', name: '聖誕輕鬆熊', v: { accCol: 0x456348 } },
   { pos: [1.1, -0.75], size: [0.32, 0.4, 0.32], rot: 1.25, plaid: ['#8a4a26', '#efe0c0', '#2c4a36'], ribbon: 0xa8221f, toy: 'bunny', name: '聖誕米菲兔', v: { dress: 0xb93c32, holiday: true } },
+  { pos: [-1.65, -2.1], size: [0.46, 0.38, 0.42], rot: .35, plaid: ['#7c1f1d', '#d8b46a', '#f0e2c4'], ribbon: 0xe8cf93, toy: 'splat', legacy: true, name: '原作星塵雪鴞' },
+  { pos: [-1.8, -.6], size: [.34, .30, .34], rot: -.5, plaid: ['#2f4a37', '#b2342b', '#e9d7b0'], ribbon: 0xb3262a, toy: 'bear', legacy: true, name: '原作圍巾泰迪熊', v: { fur: 0x8a5a36, light: 0xd9b48a, acc: 'scarf', accCol: 0x9c2420 } },
+  { pos: [-2, 1.2], size: [.38, .26, .30], rot: .9, plaid: ['#c9a24a', '#6e2a1c', '#f5ead2'], ribbon: 0x7a1c1c, toy: 'bunny', legacy: true, name: '原作蝴蝶結垂耳兔', v: { fur: 0xf4efe8, inner: 0xf3b8bf, acc: 'bow', accCol: 0xd9566e } },
+  { pos: [-.55, 1], size: [.30, .34, .30], rot: -.2, plaid: ['#e9dcc2', '#9c2a22', '#3b5a40'], ribbon: 0xc9a24a, toy: 'owl', legacy: true, name: '原作毛絨雪鴞', v: {} },
+  { pos: [1.25, 1.1], size: [.40, .24, .34], rot: .15, plaid: ['#5b1f2e', '#d9b26a', '#e9d7b0'], ribbon: 0xe0c27c, toy: 'bear', legacy: true, name: '原作蝴蝶結泰迪熊', v: { fur: 0xc8955c, light: 0xf0d6b0, acc: 'bow', accCol: 0x2f5a3a } },
+  { pos: [2.45, 2.55], size: [.32, .40, .32], rot: 1.25, plaid: ['#8a4a26', '#efe0c0', '#2c4a36'], ribbon: 0xa8221f, toy: 'bunny', legacy: true, name: '原作圍巾垂耳兔', v: { fur: 0xefe2cc, inner: 0xf0b0a0, acc: 'scarf', accCol: 0xc9a24a } },
 ];
 
 export const gifts = [];
 const T_POP = 0.14; // moment the lid pops and the effects fire
 
+function foldedBowRibbon(points, width) {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+  const positions = [], uvs = [], indices = [], segments = 36;
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments, p = curve.getPoint(t);
+    const across = new THREE.Vector3(.16 * Math.sin(t * Math.PI * 2), .12 * Math.sin(t * Math.PI), 1).normalize();
+    const half = width * (.28 + .22 * Math.sin(t * Math.PI));
+    for (const side of [-1, 1]) positions.push(...p.clone().addScaledVector(across, side * half).toArray());
+    uvs.push(0, t, 1, t);
+    if (i < segments) { const a = i * 2; indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices); geometry.computeVertexNormals();
+  return geometry;
+}
+
+// A loose ribbon lies on the lid, rolls over its actual rounded edge, then
+// rests against the side. Both raised hems use the same surface points.
+function laidRibbonTail(depth, side, top) {
+  const rows = 44, pos = [], uv = [], indices = [], edges = [[], []];
+  for (let i = 0; i <= rows; i++) {
+    const t = i / rows;
+    let x, y, z;
+    if (t <= .78) {
+      const u = t / .78;
+      x = side * (.008 + .030 * Math.sin(u * Math.PI / 2));
+      y = top + .004 + .011 * (1 - u) ** 4;
+      z = side * (.010 + (depth / 2 - .007) * u);
+    } else if (t <= .90) {
+      const a = (t - .78) / .12 * Math.PI / 2;
+      x = side * .038; y = top + .004 - .009 * (1 - Math.cos(a));
+      z = side * (depth / 2 + .003 + .009 * Math.sin(a));
+    } else {
+      x = side * .038; y = top - .005 - .029 * (t - .90) / .10;
+      z = side * (depth / 2 + .012);
+    }
+    for (const [edge, sign] of [-1, 1].entries()) {
+      const p = new THREE.Vector3(x + sign * .013, y, z);
+      pos.push(...p.toArray()); uv.push((sign + 1) / 2, t);
+      edges[edge].push(p);
+    }
+    if (i < rows) { const a = i * 2; indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(indices); geometry.computeVertexNormals();
+  return { geometry, edges };
+}
+
+function recipientTagTexture() {
+  const draw = (c,W,H) => {
+    c.fillStyle = '#f2e5c9'; c.fillRect(0,0,W,H);
+    c.strokeStyle = '#c5a674'; c.lineWidth = 3; c.strokeRect(9,9,W-18,H-18);
+    c.fillStyle = '#7d292b'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = '66px "Songti TC", "Noto Serif CJK TC", serif'; c.fillText(tr('給依依'),W*.55,H*.43);
+    c.fillStyle = '#7b6952'; c.font = 'italic 20px Georgia, serif'; c.fillText('with love',W*.55,H*.76);
+    c.fillStyle = '#89734d'; c.beginPath(); c.arc(24,H/2,6,0,Math.PI*2); c.fill();
+  };
+  const texture = canvasTex(384,208,draw);
+  registerTextTexture(texture,()=>draw(texture.userData.ctx,384,208));
+  return texture;
+}
+
 export function buildGifts(scene, fx, manifest = {}) {
   srand(9090);
+  const recipientTex = recipientTagTexture();
   const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,226,170,1)'); gr.addColorStop(0.35, 'rgba(255,190,120,0.45)'); gr.addColorStop(1, 'rgba(255,150,90,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
   GIFT_DEFS.forEach((d, i) => {
     const g = new THREE.Group();
@@ -27,8 +105,8 @@ export function buildGifts(scene, fx, manifest = {}) {
     const [w, h, dd] = d.size;
     const hb = h * 0.82, th = 0.012;
     const tex = plaidTexture(...d.plaid);
-    const boxMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 });
-    const ribMat = new THREE.MeshStandardMaterial({ color: d.ribbon, roughness: 0.32, metalness: 0.55 });
+    const boxMat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: fabricRelief(2,2), bumpScale: .00018, roughness: .86 });
+    const ribMat = new THREE.MeshPhysicalMaterial({ color: d.ribbon, bumpMap: fabricRelief(1,4), bumpScale: .00012, roughness: .62, metalness: 0, sheen: .42, sheenRoughness: .65, sheenColor: d.ribbon, specularIntensity: .28, side: THREE.DoubleSide });
     const inner = new THREE.Group(); g.add(inner);
     const body = new THREE.Group(); inner.add(body);
     mesh(rbox(w, th, dd, 0.004), boxMat, 0, th / 2, 0, body);
@@ -39,8 +117,8 @@ export function buildGifts(scene, fx, manifest = {}) {
       mesh(rbox(pw, hb, pd, 0.004), boxMat, 0, hb / 2, 0, pivot);
       // ribbon strip running up the outside of the panel
       const out = 0.0075;
-      if (axis === 'x') mesh(new THREE.BoxGeometry(0.045, hb, 0.004), ribMat, 0, hb / 2, sign * out, pivot);
-      else mesh(new THREE.BoxGeometry(0.004, hb, 0.045), ribMat, -sign * out, hb / 2, 0, pivot);
+      if (axis === 'x') mesh(new THREE.BoxGeometry(.039, hb, .004), ribMat, 0, hb / 2, sign * out, pivot);
+      else mesh(new THREE.BoxGeometry(.004, hb, .039), ribMat, -sign * out, hb / 2, 0, pivot);
       panels.push({ pivot, axis, sign });
     };
     mkPanel(0, dd / 2 - th / 2, w, th, 'x', 1);
@@ -52,18 +130,58 @@ export function buildGifts(scene, fx, manifest = {}) {
     glow.position.y = hb * 0.5; glow.scale.setScalar(0.001); inner.add(glow);
     // lid with ribbon bands and a creased bow
     const lid = new THREE.Group(); lid.position.y = hb; inner.add(lid);
-    mesh(rbox(w + 0.025, h * 0.2, dd + 0.025, 0.012), boxMat, 0, h * 0.09, 0, lid);
-    mesh(new THREE.BoxGeometry(w + 0.03, h * 0.2 + 0.006, 0.045), ribMat, 0, h * 0.09, 0, lid);
-    mesh(new THREE.BoxGeometry(0.045, h * 0.2 + 0.006, dd + 0.03), ribMat, 0, h * 0.09, 0, lid);
-    const loopGeo = new THREE.TorusGeometry(0.055, 0.016, 10, 24); loopGeo.scale(1, 0.62, 0.5);
+    const lidHeight = Math.min(.052, h * .16), lidTop = lidHeight - .003;
+    mesh(rbox(w + .022, lidHeight, dd + .022, .008), boxMat, 0, lidHeight / 2 - .003, 0, lid);
+    mesh(new THREE.BoxGeometry(w + .026, lidHeight + .004, .039), ribMat, 0, lidHeight / 2 - .003, 0, lid);
+    mesh(new THREE.BoxGeometry(.039, lidHeight + .004, dd + .026), ribMat, 0, lidHeight / 2 - .003, 0, lid);
+    const span = Math.min(w, dd) * .29;
+    const hems = new Batcher();
     for (const s of [-1, 1]) {
-      const l = mesh(loopGeo, ribMat, s * 0.055, h * 0.2 + 0.04, 0, lid); l.rotation.set(0, 0, s * 0.45);
-      const tail = mesh(new THREE.BoxGeometry(0.03, 0.006, 0.1), ribMat, s * 0.03, h * 0.19 + 0.008, s * 0.05, lid); tail.rotation.set(0.25 * s, s * 0.5, 0);
+      const loop = foldedBowRibbon([[0, 0, 0], [s * span * .38, span * .46, -.006], [s * span * .90, span * .57, 0], [s * span, span * .28, .006], [s * span * .58, span * .08, .010], [0, 0, 0]], .034);
+      const l = mesh(loop, ribMat, 0, lidTop + .012, 0, lid); l.name = 'gift-folded-bow';
+      const tail = laidRibbonTail(dd, s, lidTop);
+      mesh(tail.geometry, ribMat, 0, 0, 0, lid).name = 'gift-laid-ribbon-tail';
+      for (const edge of tail.edges) hems.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 44, .00065, 3), ribMat);
     }
-    mesh(new THREE.SphereGeometry(0.024, 12, 10), ribMat, 0, h * 0.2 + 0.03, 0, lid);
+    hems.build(lid, 'gift-ribbon-hems');
+    const knotGeo = rbox(.037,.025,.032,.008,3), knotPositions = knotGeo.attributes.position;
+    for (let j=0;j<knotPositions.count;j++) {
+      const waist = .90 + .10 * (knotPositions.getX(j)/.0185)**2;
+      knotPositions.setXYZ(j,knotPositions.getX(j),knotPositions.getY(j)*waist,knotPositions.getZ(j)*waist);
+    }
+    knotGeo.computeVertexNormals();
+    mesh(knotGeo,ribMat,0,lidTop+.014,0,lid).name = 'gift-bow-knot';
+    // Place the tag at the near corner and align its reading direction with
+    // the central approach. A real hole accepts the cord instead of a dark dot.
+    const tagMat = new THREE.MeshStandardMaterial({map:recipientTex,roughness:.94,side:THREE.DoubleSide});
+    const toward = new THREE.Vector3(-d.pos[0],0,2.35-d.pos[1]).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),-d.rot);
+    const tagRoot = new THREE.Group();
+    tagRoot.position.set((toward.x < 0 ? -1 : 1)*w*.26,lidTop+.0016,(toward.z < 0 ? -1 : 1)*dd*.28);
+    tagRoot.rotation.y = Math.atan2(toward.x,toward.z); lid.add(tagRoot);
+    const tagShape = roundedRectShape(.112,.060,.005);
+    const hole = new THREE.Path(); hole.absarc(-.049,0,.0022,0,Math.PI*2,true); tagShape.holes.push(hole);
+    const tagGeo = new THREE.ShapeGeometry(tagShape,6), tagPositions = tagGeo.attributes.position;
+    for(let j=0;j<tagPositions.count;j++)tagGeo.attributes.uv.setXY(j,tagPositions.getX(j)/.112+.5,tagPositions.getY(j)/.060+.5);
+    const tag = mesh(tagGeo,tagMat,0,0,0,tagRoot,{cast:false});
+    tag.name = 'gift-recipient-tag'; tag.rotation.x = -Math.PI/2;
+    tagRoot.updateMatrix();
+    const cordEnd = new THREE.Vector3(-.049,.0006,0).applyMatrix4(tagRoot.matrix);
+    const cordStart = new THREE.Vector3(.008,lidTop+.016,.012);
+    const cordMiddle = cordStart.clone().lerp(cordEnd,.55); cordMiddle.y = lidTop+.005;
+    const cord = new THREE.CatmullRomCurve3([cordStart,cordMiddle,cordEnd]);
+    mesh(new THREE.TubeGeometry(cord,16,.0007,4),ribMat,0,0,0,lid,{cast:false}).name = 'gift-tag-cord';
+    // All these fixed pieces share one material and move with the lid. Keep
+    // the two tails separate for contact checks; no moving hinge is merged.
+    const lidRibbon = new Batcher();
+    for(const child of [...lid.children]) {
+      if(!child.isMesh || child.material!==ribMat || child.name==='gift-laid-ribbon-tail')continue;
+      child.updateMatrix(); lidRibbon.addM(child.geometry,ribMat,child.matrix,{cast:true,recv:true});
+      lid.remove(child); child.geometry.dispose();
+    }
+    lidRibbon.build(lid,'gift-lid-ribbon-batch');
     scene.add(g);
     const gift = {
-      i, def: d, g, inner, body, lid, panels, glow, mats: [boxMat, ribMat], opened: false, fired: false,
+      i, def: d, g, inner, body, lid, panels, glow, mats: [boxMat, ribMat, tagMat], opened: false, fired: false,
       toy: null, openT: -1, emergeT: -1, home: g.position.clone(), homeRot: g.rotation.clone(),
       lidVel: new THREE.Vector3(), lidSpin: new THREE.Vector3(),
     };
@@ -219,7 +337,7 @@ function makeToyWrapper(scene, gift, manifest) {
   scene.add(wrapper);
   const inner = new THREE.Group(); wrapper.add(inner); inner.scale.setScalar(0.001);
   const body = new THREE.Group(); inner.add(body);
-  const straight = gift.def.toy === 'bunny';
+  const straight = gift.def.toy === 'bunny' && !gift.def.legacy;
   const toy = { wrapper, inner, body, tilt: straight ? 0 : rr(-0.05, 0.05), headTilt: straight ? 0 : (rnd() < 0.5 ? -1 : 1) * rr(0.04, 0.09), breath: rnd() * 6, head: null, points: null, mesh: null, pokeT: -1, straight };
   const fx = window.__app.fx;
   fx.addFloater(wrapper, { hover: rr(0.8, 1.7) });
@@ -229,7 +347,7 @@ function makeToyWrapper(scene, gift, manifest) {
     buildSplatToy(toy, manifest);
   } else {
     const glb = manifest.models?.[gift.i];
-    const built = createPlush(kind, toy, gift.def.v || {});
+    const built = gift.def.legacy ? createLegacyPlush(kind, toy, gift.def.v || {}) : createPlush(kind, toy, gift.def.v || {});
     body.add(built); toy.mesh = built;
     toy.modelStatus = 'procedural';
     if (glb) toy.modelReady = applyGiftModel(glb, toy, built);

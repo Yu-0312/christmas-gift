@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { Batcher } from './batch.js';
 import {
-  C, rnd, rr, srand, pick, canvasTex, panelTexture, floorGridTexture, floorRoughTexture, screenTexture, drawScreen,
+  C, rnd, rr, srand, pick, canvasTex, panelTexture, floorGridTexture, screenTexture, drawScreen,
   textTexture, radialSprite, rbox, mesh, roundedRectShape, roundedRectPath, makeInteractive, addBoxCollider,
   addCircleCollider, noiseSpeckle, knitTexture, state, clamp, starShape,
 } from './util.js';
@@ -29,14 +29,48 @@ function makeMaterials() {
   M.amberSoft = new THREE.MeshBasicMaterial({ color: new THREE.Color(C.amber).multiplyScalar(0.55) });
   M.warmLamp = new THREE.MeshStandardMaterial({ color: 0xfff0d8, emissive: 0xffb062, emissiveIntensity: 1.6, roughness: 0.8 });
   M.cream = new THREE.MeshStandardMaterial({ color: C.cream, roughness: 0.95, metalness: 0 });
-  M.fabricDark = new THREE.MeshStandardMaterial({ map: knitTexture('#2a2522'), roughness: 0.95 });
-  M.walnut = new THREE.MeshStandardMaterial({ map: woodTexture('#3a2416'), roughness: 0.55, metalness: 0.05 });
-  M.walnutLight = new THREE.MeshStandardMaterial({ map: woodTexture('#6a4429'), roughness: 0.5, metalness: 0.05 });
+  M.fabricDark = new THREE.MeshPhysicalMaterial({ color: 0x302a26, bumpMap: fabricRelief(), bumpScale: .0006, roughness: .96, sheen: .28, sheenRoughness: 1, specularIntensity: .12 });
+  M.walnut = new THREE.MeshStandardMaterial({ map: woodTexture('#3a2416'), roughness: .70, metalness: 0 });
+  M.walnutLight = new THREE.MeshStandardMaterial({ map: woodTexture('#6a4429'), roughness: .66, metalness: 0 });
+  for (const mat of [M.walnut, M.walnutLight]) {
+    mat.bumpMap = mat.map.clone(); mat.bumpMap.colorSpace = THREE.NoColorSpace;
+    mat.bumpScale = .0008; mat.map.anisotropy = mat.bumpMap.anisotropy = 8;
+  }
   M.plantGreen = new THREE.MeshStandardMaterial({ color: 0x2e5a2a, roughness: 0.7, side: THREE.DoubleSide });
   M.ivy = new THREE.MeshStandardMaterial({ color: 0x1f4a22, roughness: 0.65, side: THREE.DoubleSide });
   M.pot = new THREE.MeshStandardMaterial({ color: 0x8c4a2e, roughness: 0.85 });
   M.rubber = new THREE.MeshStandardMaterial({ color: 0x141210, roughness: 0.9 });
   M.white = new THREE.MeshStandardMaterial({ color: 0xece4d6, roughness: 0.4, metalness: 0.1 });
+}
+
+// Fine warp/weft relief is a data texture, separate from fabric colour. Low
+// contrast and mipmaps keep the weave quiet at room distance.
+const fabricReliefCache = new Map();
+export function fabricRelief(repeatX = 4, repeatY = 4) {
+  const key = `${repeatX}:${repeatY}`;
+  if (!fabricReliefCache.has(key)) {
+    const texture = canvasTex(128, 128, (c, W, H) => {
+      c.fillStyle = '#808080'; c.fillRect(0, 0, W, H);
+      for (let y = 0; y < H; y += 8) for (let x = 0; x < W; x += 8) {
+        const over = ((x + y) / 8) % 2 === 0;
+        c.fillStyle = '#909090'; c.fillRect(x + 1, y + 1, over ? 6 : 2, over ? 2 : 6);
+        c.fillStyle = '#717171'; c.fillRect(x + 2, y + 5, 5, 1);
+      }
+    }, { repeat: [repeatX, repeatY], srgb: false, aniso: 8 });
+    fabricReliefCache.set(key, texture);
+  }
+  return fabricReliefCache.get(key);
+}
+
+function satinFloorRoughness() {
+  return canvasTex(256, 256, (c, W, H) => {
+    c.fillStyle = '#dadada'; c.fillRect(0, 0, W, H);
+    for (let y = 0; y < H; y += 16) for (let x = 0; x < W; x += 16) {
+      const value = 213 + ((x * 7 + y * 3) % 17);
+      c.fillStyle = `rgb(${value},${value},${value})`; c.fillRect(x + 2, y + 2, 12, 12);
+      c.fillStyle = '#f4f4f4'; c.fillRect(x + 5, y + 5, 6, 6);
+    }
+  }, { repeat: [4, 4], srgb: false, aniso: 8 });
 }
 
 function woodTexture(base) {
@@ -120,7 +154,7 @@ export function buildCabin(scene, fx) {
 function buildShell(room, B) {
   const { x0, x1, z0, z1, H } = ROOM;
   // floor (charcoal metal grating)
-  const floorMat = new THREE.MeshStandardMaterial({ map: floorGridTexture(), roughnessMap: floorRoughTexture(), color: 0xcab49a, roughness: 0.34, metalness: 0.4, envMapIntensity: 0.25 });
+  const floorMat = new THREE.MeshStandardMaterial({ map: floorGridTexture(), roughnessMap: satinFloorRoughness(), color: 0xcab49a, roughness: .90, metalness: .24, envMapIntensity: .20 });
   floorMat.map.repeat.set(4, 4); floorMat.roughnessMap.repeat.set(4, 4);
   floorMat.map.anisotropy = 8; floorMat.roughnessMap.anisotropy = 8;
   const floor = mesh(new THREE.PlaneGeometry(ROOM.W, ROOM.D), floorMat, 0, 0, 0, room, { cast: false });
@@ -431,6 +465,9 @@ function buildDesk(room, B, fx) {
   const x0 = 3.0, x1 = 3.85, z0 = -1.35, z1 = 0.7, top = 0.76;
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, dz = z1 - z0, dx = x1 - x0;
   B.add(rbox(dx + 0.06, 0.05, dz + 0.04, 0.018, 4), M.walnutLight, [cx, top, cz]);
+  // Flush end-grain dowels read as joined wood, without raised metal rivets.
+  for(const x of [x0+.055,x1-.055])for(const z of [z0+.085,z1-.085])
+    B.add(new THREE.CylinderGeometry(.0065,.0065,.001,10),M.walnut,[x,top+.02475,z]);
   B.add(new THREE.BoxGeometry(dx - 0.05, 0.03, dz - 0.1), M.copperDark, [cx, top - 0.04, cz]);
   // A recessed brass edge and small end brackets tie the wood top to its frame.
   B.add(rbox(.008,.009,dz-.08,.003),M.copper,[x0-.026,top-.009,cz]);
@@ -536,21 +573,35 @@ function buildDesk(room, B, fx) {
   // Handmade cocoa service: glazed ceramic, embroidered coaster and warm steam.
   const coasterMat = new THREE.MeshStandardMaterial({ map: knitTexture('#d7bd8d'), roughness: 1 });
   mesh(new THREE.CylinderGeometry(0.105, 0.107, 0.007, 40), coasterMat, 3.35, top + 0.029, -0.55, room);
-  const mug = new THREE.Group(); mug.position.set(3.35, top + 0.033, -0.55); mug.scale.setScalar(1.35); mug.rotation.y = 0.4; room.add(mug);
+  const mug = new THREE.Group(); mug.name = 'cabin-cocoa-mug'; mug.position.set(3.35, top + .0325, -0.55); mug.scale.setScalar(1.45); mug.rotation.y = 0.4; room.add(mug);
   const mugMat = new THREE.MeshStandardMaterial({ color: 0x963744, roughness: 0.28 });
+  mugMat.name = 'cocoa-glazed-ceramic';
   // Turned pottery profile: rounded foot, gently swelling wall, a rolled lip,
   // and an inner wall that continues all the way into the closed cup bottom.
   const mugProfile=[[0,.003],[.035,.003],[.041,.005],[.045,.011],[.048,.027],[.050,.072],[.051,.101],[.0505,.109],[.049,.113],[.047,.115],[.045,.113],[.044,.109],[.0445,.101],[.043,.072],[.041,.026],[.037,.017],[0,.017]].map(p=>new THREE.Vector2(...p));
   const lathe = new THREE.LatheGeometry(mugProfile,48);
   mesh(lathe, mugMat, 0, 0, 0, mug);
-  const mugRim = mesh(new THREE.TorusGeometry(.047,.0018,8,48),M.cream,0,.1135,0,mug);mugRim.rotation.x=Math.PI/2;
-  const mugFoot=mesh(new THREE.TorusGeometry(.035,.003,8,40),mugMat,0,.002,0,mug);mugFoot.rotation.x=Math.PI/2;
+  const rimProfile = [[.0508,.109],[.0493,.113],[.047,.1153],[.0447,.113],[.0437,.109]].map(p => new THREE.Vector2(...p));
+  mesh(new THREE.LatheGeometry(rimProfile, 48), M.cream, 0, 0, 0, mug);
+  const mugFoot=mesh(new THREE.TorusGeometry(.035,.003,8,40),mugMat,0,.003,0,mug);mugFoot.rotation.x=Math.PI/2;
   const handleCurve=new THREE.CatmullRomCurve3([
     new THREE.Vector3(.046,.092,0),new THREE.Vector3(.074,.094,0),new THREE.Vector3(.087,.076,0),
     new THREE.Vector3(.084,.050,0),new THREE.Vector3(.070,.035,0),new THREE.Vector3(.045,.035,0),
   ]);
-  mesh(new THREE.TubeGeometry(handleCurve,32,.0075,10),mugMat,0,0,0,mug);
-  for(const y of [.091,.035]){const join=mesh(new THREE.SphereGeometry(.010,12,8),mugMat,.047,y,0,mug);join.scale.set(.7,1,1);}
+  // The handle flares into the cup at both ends instead of using separate
+  // spherical join pieces, preserving a clear opening for fingers.
+  const handleGeometry = new THREE.TubeGeometry(handleCurve, 32, .0075, 10);
+  const hp = handleGeometry.attributes.position;
+  for (let ring = 0; ring <= 32; ring++) {
+    const t = ring / 32, center = handleCurve.getPointAt(t);
+    const flare = 1 + .48 * (Math.exp(-t * 16) + Math.exp(-(1 - t) * 16));
+    for (let j = 0; j <= 10; j++) {
+      const i = ring * 11 + j, point = new THREE.Vector3().fromBufferAttribute(hp, i).sub(center).multiplyScalar(flare).add(center);
+      hp.setXYZ(i, point.x, point.y, point.z);
+    }
+  }
+  handleGeometry.computeVertexNormals();
+  mesh(handleGeometry, mugMat, 0, 0, 0, mug);
   const cocoaMat=new THREE.MeshStandardMaterial({color:0x4a2414,roughness:.23});
   mesh(new THREE.CircleGeometry(.044,40),cocoaMat,0,.098,0,mug).rotation.x=-Math.PI/2;
   const meniscus=mesh(new THREE.TorusGeometry(.0426,.0013,6,40),cocoaMat,0,.0987,0,mug);meniscus.rotation.x=Math.PI/2;
@@ -741,17 +792,18 @@ function buildBackLeft(room, B, fx) {
   B.add(cushionGeometry(1.5,.20,.62,.027),M.fabricDark,[sx,.66,sz+.3],backTilt);
   B.add(cushionPiping(1.5,.62,.088),upholsteryWelt,[sx,.66,sz+.3],backTilt);
   for (const s of [-1, 1]) {
-    B.add(rbox(0.14, 0.42, 0.85, 0.05), M.walnut, [sx + s * 0.82, 0.48, sz]);
-    B.add(rbox(0.16, 0.04, 0.88, 0.019, 4), M.walnutLight, [sx + s * 0.82, 0.7, sz]);
-    for(const y of [.36,.59])B.add(new THREE.CylinderGeometry(.009,.009,.004,10),M.copper,[sx+s*.82,y,sz-.426],[Math.PI/2,0,0]);
+    B.add(rbox(.11, .36, .85, .043), M.walnut, [sx + s * .82, .45, sz]);
+    B.add(rbox(.145, .04, .88, .019, 4), M.walnutLight, [sx + s * .82, .65, sz]);
+    for(const end of [-1,1])B.add(new THREE.CylinderGeometry(.0055,.0055,.001,10),M.walnut,[sx+s*.82,.66975,sz+end*.34]);
+    for(const y of [.35,.56])B.add(new THREE.CylinderGeometry(.009,.009,.004,10),M.copper,[sx+s*.82,y,sz-.426],[Math.PI/2,0,0]);
   }
   for (const [lx, lz] of [[-0.8, -0.35], [0.8, -0.35], [-0.8, 0.35], [0.8, 0.35]]) B.add(new THREE.CylinderGeometry(0.025, 0.02, 0.08, 10), M.copper, [sx + lx, 0.04, sz + lz]);
   // throw pillow + knit blanket
-  const pillowMat=new THREE.MeshStandardMaterial({map:knitTexture('#7d1f1c','#e9d6b4'),roughness:1});
+  const pillowMat=new THREE.MeshPhysicalMaterial({map:knitTexture('#7d1f1c','#e9d6b4'),bumpMap:fabricRelief(2,2),bumpScale:.0005,roughness:.98,sheen:.25,sheenRoughness:1,specularIntensity:.1});
   const pillowPose=[-Math.PI/2-.22,.18,.10],pillowPosition=[sx-.45,.64,sz+.10];
   B.add(cushionGeometry(.39,.13,.36,.032),pillowMat,pillowPosition,pillowPose);
   B.add(cushionPiping(.39,.36,.057,.0025),upholsteryWelt,pillowPosition,pillowPose);
-  const blanketMat=new THREE.MeshStandardMaterial({map:knitTexture('#d9c3a0'),roughness:1,side:THREE.DoubleSide});
+  const blanketMat=new THREE.MeshPhysicalMaterial({map:knitTexture('#d9c3a0'),bumpMap:fabricRelief(),bumpScale:.00065,roughness:1,sheen:.32,sheenRoughness:1,specularIntensity:.1,side:THREE.DoubleSide});
   const drapePath=new THREE.CatmullRomCurve3([
     new THREE.Vector3(0,.500,.16),new THREE.Vector3(0,.505,-.10),
     new THREE.Vector3(0,.485,-.33),new THREE.Vector3(0,.440,-.40),

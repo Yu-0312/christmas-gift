@@ -15,11 +15,35 @@ for(let y=0;y<64;y++)for(let x=0;x<64;x++){
 }
 const fabricNormal=new THREE.DataTexture(fabricPixels,64,64,THREE.RGBAFormat);
 fabricNormal.wrapS=fabricNormal.wrapT=THREE.RepeatWrapping;fabricNormal.repeat.set(12,12);fabricNormal.needsUpdate=true;
+// Low-contrast woven colour, deterministic and shared by the jacket and scarf.
+// It contains no random speckles that could read as dirt on the light fabric.
+const wovenPixels=new Uint8Array(128*128*4);
+for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+  const i=(y*128+x)*4,v=245+Math.round(6*Math.sin(x*Math.PI/4)*Math.sin(y*Math.PI/4)+4*Math.cos((x+y)*Math.PI/8));
+  wovenPixels[i]=wovenPixels[i+1]=wovenPixels[i+2]=v;wovenPixels[i+3]=255;
+}
+const wovenMap=new THREE.DataTexture(wovenPixels,128,128);wovenMap.colorSpace=THREE.SRGBColorSpace;
+wovenMap.wrapS=wovenMap.wrapT=THREE.RepeatWrapping;wovenMap.repeat.set(4,4);wovenMap.magFilter=THREE.LinearFilter;wovenMap.minFilter=THREE.LinearMipmapLinearFilter;wovenMap.generateMipmaps=true;wovenMap.needsUpdate=true;
 const plush=(color,extra={})=>new THREE.MeshPhysicalMaterial({color,roughness:.96,metalness:0,sheen:.68,sheenColor:new THREE.Color(color).lerp(new THREE.Color(0xffffff),.16),sheenRoughness:.92,specularIntensity:.12,normalMap:fabricNormal,normalScale:new THREE.Vector2(.14,.14),...extra});
 const thread=color=>new THREE.MeshStandardMaterial({color,roughness:1,metalness:0});
 function add(g,geo,mat,p=[0,0,0],s=[1,1,1]){const m=new THREE.Mesh(geo,mat);m.position.set(...p);m.scale.set(...s);g.add(m);return m;}
 function ball(g,mat,p,s){return add(g,sphere,mat,p,s);}
-function stitch(g,mat,points,r=.0025){return add(g,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),Math.max(12,points.length*6),r,6),mat);}
+function stitch(g,mat,points,r=.0025){
+  // Long garment hems already have dense control points. Keep facial embroidery
+  // unchanged, but avoid multiplying those smooth hems into hundreds of spans.
+  const segments=points.length>10?Math.min(96,points.length*3):Math.max(12,points.length*6);
+  return add(g,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),segments,r,6),mat);
+}
+// A rounded fabric panel is fitted to the garment underneath; its bevel adds
+// a soft fold without a floating flat triangle or a hard plastic edge.
+function clothPanel(g,mat,outline,surface){
+  const shape=new THREE.Shape(),points=outline.map(p=>new THREE.Vector2(...p));
+  const first=points[points.length-1].clone().add(points[0]).multiplyScalar(.5);shape.moveTo(first.x,first.y);
+  points.forEach((p,i)=>{const next=points[(i+1)%points.length],mid=p.clone().add(next).multiplyScalar(.5);shape.quadraticCurveTo(p.x,p.y,mid.x,mid.y);});shape.closePath();
+  const geo=new THREE.ExtrudeGeometry(shape,{depth:.004,bevelEnabled:true,bevelSize:.003,bevelThickness:.003,bevelSegments:3,steps:1,curveSegments:8}),pos=geo.attributes.position;
+  for(let i=0;i<pos.count;i++)pos.setZ(i,surface(pos.getX(i),pos.getY(i))[2]+pos.getZ(i)+.001);
+  geo.computeVertexNormals();return add(g,geo,mat);
+}
 function finish(g){
   g.updateMatrixWorld(true);const batches=new Map();
   g.traverse(o=>{if(!o.isMesh)return;let geo=o.geometry.clone();geo.applyMatrix4(o.matrixWorld);if(geo.index)geo=geo.toNonIndexed();if(!geo.attributes.uv)geo.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count*2),2));const a=batches.get(o.material)||[];a.push(geo);batches.set(o.material,a);});
@@ -96,11 +120,11 @@ function embroideredEye(g,mat,face,cx,cy,rx,ry,lean=0){
 }
 // Soft, closed hair locks have rounded cross-sections and taper into the cap.
 // The silhouette remains fabric-like, with no hard wedges or floating fringe.
-function paddedLock(g,mat,points,width,depth=.013){
+function paddedLock(g,mat,points,width,depth=.013,roundness=.67){
   const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),rows=22,sides=14,p=[],uv=[],idx=[];
   const tangent=new THREE.Vector3(),across=new THREE.Vector3(),out=new THREE.Vector3(),zAxis=new THREE.Vector3(0,0,1);
   for(let i=0;i<=rows;i++){
-    const t=i/rows,c=curve.getPoint(t),taper=Math.pow(Math.sin(Math.PI*t),.67);
+    const t=i/rows,c=curve.getPoint(t),taper=Math.pow(Math.sin(Math.PI*t),roundness);
     tangent.copy(curve.getTangent(t));across.crossVectors(tangent,zAxis).normalize();out.crossVectors(across,tangent).normalize();
     for(let j=0;j<=sides;j++){
       const a=j/sides*Math.PI*2,point=c.clone().addScaledVector(across,Math.cos(a)*(.0008+width*taper)).addScaledVector(out,Math.sin(a)*(.0008+depth*taper));
@@ -129,9 +153,9 @@ function capsuleDistance(px,py,pz,c){
   return Math.sqrt((wx-vx*t)**2+(wy-vy*t)**2+(wz-vz*t)**2)-(ra+(rb-ra)*t);
 }
 const sculptCache=new Map();
-function sculpt(key,ellipsoids,capsules,bounds,paint){
+function sculpt(key,ellipsoids,capsules,bounds,paint,resolution=76){
   if(sculptCache.has(key))return sculptCache.get(key);
-  const N=76,min=new THREE.Vector3(...bounds[0]),max=new THREE.Vector3(...bounds[1]),span=max.clone().sub(min),center=min.clone().add(max).multiplyScalar(.5),mc=new MarchingCubes(N,thread(0xffffff),false,false,60000);mc.isolation=0;
+  const N=resolution,min=new THREE.Vector3(...bounds[0]),max=new THREE.Vector3(...bounds[1]),span=max.clone().sub(min),center=min.clone().add(max).multiplyScalar(.5),mc=new MarchingCubes(N,thread(0xffffff),false,false,60000);mc.isolation=0;
   const smooth=(a,b,k)=>{const h=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-h*h*k*.25;};
   for(let z=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++){
     const px=min.x+x/N*span.x,py=min.y+y/N*span.y,pz=min.z+z/N*span.z;let d=10;
@@ -151,22 +175,46 @@ function seamArc(g,mat,center,radii,start,end,steps=22){
 export function createPrince(){
   const g=new THREE.Group();g.name='little-prince';
   const skin=plush(0xf1d7b6),green=plush(0x6c8855),lightGreen=plush(0x91a772),gold=plush(0xe3bd58),hair=plush(0xdbb359),hairLight=plush(0xe6c575),boot=plush(0x8b7156),cream=plush(0xf1dec0),dark=thread(0x342b27),seam=thread(0xab936c),greenThread=thread(0x526d43),yellowThread=thread(0xcaa24a),browThread=thread(0xa98a55),smileThread=thread(0x805c4b),hemThread=thread(0xd2ad53);
+  green.map=lightGreen.map=gold.map=wovenMap;
+  hair.name='prince-felt-hair';
+  const garment=plush(0xffffff,{vertexColors:true,map:wovenMap,sheenColor:green.sheenColor.clone()});
+  garment.name='prince-jacket-and-trousers';
+  const jacketColor=green.color.clone(),trouserColor=new THREE.Color(0x596b53),garmentColor=new THREE.Color();
   // Rounded one-piece stuffed suit: short limbs and a compact huggable body.
-  const body=sculpt('plush-prince-body',[[0,.667,0,.195,.255,.135]],
-    [[[-.148,.815,0],[-.245,.545,.045],.067,.055],[[.148,.815,0],[.245,.545,.045],.067,.055],[[-.087,.485,0],[-.105,.173,.022],.070,.059],[[.087,.485,0],[.105,.173,.022],.070,.059]],
+  const body=sculpt('plush-prince-body-r1',[[0,.660,0,.195,.268,.135]],
+    [[[-.148,.815,0],[-.245,.545,.045],.067,.055],[[.148,.815,0],[.245,.545,.045],.067,.055],[[-.087,.433,0],[-.105,.173,.022],.072,.059],[[.087,.433,0],[.105,.173,.022],.072,.059]],
     [[-.32,.105,-.175],[.32,.95,.18]]);
-  add(g,body,green);
+  const dressedBody=body.clone(),bodyColors=[];
+  for(let i=0;i<dressedBody.attributes.position.count;i++){
+    const y=dressedBody.attributes.position.getY(i),jacket=THREE.MathUtils.smoothstep(y,.418,.470);
+    garmentColor.copy(trouserColor).lerp(jacketColor,jacket).toArray(bodyColors,i*3);
+  }
+  dressedBody.setAttribute('color',new THREE.Float32BufferAttribute(bodyColors,3));add(g,dressedBody,garment);
+  // A lightly flared, stuffed jacket hem gives the prince a readable little
+  // coat instead of a straight all-in-one suit. Its closed rolled edge and
+  // centre-front notch remain soft; the shorter visible trousers still meet
+  // the same shoes, so the feet and overall height do not move.
+  const coatProfile=[[.149,.665],[.176,.602],[.198,.514],[.211,.444],[.208,.424],[.196,.419],[.188,.439],[.176,.511],[.146,.602],[.141,.665]].map(p=>new THREE.Vector2(...p));
+  const coatGeo=new THREE.LatheGeometry(coatProfile,64),coatPos=coatGeo.attributes.position;
+  for(let i=0;i<coatPos.count;i++){
+    const x=coatPos.getX(i),y=coatPos.getY(i),z=coatPos.getZ(i);
+    const notch=Math.exp(-((x/.037)**2))*THREE.MathUtils.smoothstep(z,.06,.18)*(1-THREE.MathUtils.smoothstep(y,.44,.57))*.033;
+    coatPos.setXYZ(i,x,y+notch,z*.70);
+  }
+  coatGeo.computeVertexNormals();add(g,coatGeo,green);
+  const bootGeo=sculpt('prince-boot-r2',[[0,.078,.060,.079,.078,.107],[0,.142,.020,.060,.064,.064]],[],[[-.09,-.008,-.08],[.09,.22,.18]],undefined,42);
+  const cuffProfile=[[.051,-.022],[.060,-.018],[.062,-.008],[.062,.010],[.059,.021],[.052,.022],[.050,.012],[.050,-.011],[.051,-.022]].map(p=>new THREE.Vector2(...p));
   for(const side of[-1,1]){
-    ball(g,boot,[side*.105,.078,.060],[.079,.078,.107]);
+    add(g,bootGeo,boot,[side*.105,0,0]);
     stitch(g,seam,[[side*.105-.055,.047,.125],[side*.105-.025,.035,.153],[side*.105+.025,.035,.153],[side*.105+.055,.047,.125]],.002);
-    const cuff=add(g,new THREE.CylinderGeometry(.058,.058,.033,28),lightGreen,[side*.245,.547,.045]);cuff.rotation.z=side*.30;
-    const cuffSeam=add(cuff,new THREE.TorusGeometry(.058,.0012,6,32),greenThread,[0,-.010,0]);cuffSeam.rotation.x=Math.PI/2;
-    ball(g,skin,[side*.252,.489,.051],[.053,.065,.049]);ball(g,skin,[side*.215,.506,.080],[.027,.034,.026]);
+    const cuff=add(g,new THREE.LatheGeometry(cuffProfile,32),lightGreen,[side*.245,.547,.045]);cuff.rotation.z=side*.30;
+    const cuffSeam=add(cuff,new THREE.TorusGeometry(.061,.0012,6,32),greenThread,[0,-.010,0]);cuffSeam.rotation.x=Math.PI/2;
+    const mitten=sculpt(`prince-mitten-r2-${side}`,[[0,0,0,.053,.065,.049],[-side*.035,.017,.029,.027,.034,.027]],[],[[-.083,-.072,-.056],[.083,.073,.068]],undefined,38);
+    add(g,mitten,skin,[side*.252,.489,.051]);
   }
   ball(g,skin,[0,.942,0],[.076,.072,.070]);
-  // Enesco's officially licensed cloth doll and the classic Barrado plush inform
-  // the quiet embroidered expression, soft cheeks and gently tousled gold hair.
-  // A little fullness below the eyes keeps the face childlike without enlarging it.
+  // The authored cloth face keeps quiet embroidery and a little fullness below
+  // the eyes, rather than adding rigid facial pieces.
   const headGeo=new THREE.SphereGeometry(1,64,46),hp=headGeo.attributes.position,colors=[],base=new THREE.Color(0xf1d7b6),pink=new THREE.Color(0xe4a698),c=new THREE.Color();
   const headProfile=y=>({x:.244*(1+.035*Math.exp(-(((y+.24)/.38)**2))-.055*Math.max(0,-y)**2),z:.216*(1+.025*Math.exp(-(((y+.20)/.42)**2)))});
   for(let i=0;i<hp.count;i++){
@@ -186,10 +234,27 @@ export function createPrince(){
   // A small stuffed nose and a shallow, slightly uneven stitched smile.
   ball(g,skin,face(.001,1.124,-.001),[.011,.010,.011]);
   stitch(g,smileThread,[face(-.029,1.096),face(-.014,1.088),face(.002,1.087),face(.018,1.091),face(.031,1.100)],.0022);
-  // An understated cap anchors six soft, swept locks; the silhouette stays the
-  // same height as the previous doll while the fringe is less mechanically even.
-  const capGeo=new THREE.SphereGeometry(1,48,28,0,Math.PI*2,0,Math.PI*.62),cp=capGeo.attributes.position;
-  for(let i=0;i<cp.count;i++){const x=cp.getX(i),y=cp.getY(i),z=cp.getZ(i),phi=Math.atan2(z,x),front=Math.max(0,Math.sin(phi)),theta=Math.acos(Math.min(1,Math.max(-1,y)))/(Math.PI*.62)*(1.91-.65*front*front);cp.setXYZ(i,Math.cos(phi)*Math.sin(theta)*.249,Math.cos(theta)*.239,Math.sin(phi)*Math.sin(theta)*.222);}capGeo.computeVertexNormals();add(g,capGeo,hair,[0,1.155,-.005]);
+  // A continuous scalloped hairline backs every fringe. The broad locks are
+  // shallow overlapping felt, embedded into the cap at both ends, so adjacent
+  // pieces no longer read as separate blocks with pointed gaps.
+  const hairRX=.253,hairRY=.244,hairRZ=.229,hairCY=1.155,hairCZ=-.003;
+  const capGeo=new THREE.SphereGeometry(1,96,36,0,Math.PI*2,0,Math.PI*.62),cp=capGeo.attributes.position;
+  for(let i=0;i<cp.count;i++){
+    const x=cp.getX(i),y=cp.getY(i),z=cp.getZ(i),phi=Math.atan2(z,x),front=Math.max(0,Math.sin(phi));
+    const end=1.91-.65*front*front+front*front*(.045*Math.sin(phi*5+.2)+.025*Math.sin(phi*3-1.1));
+    const theta=Math.acos(Math.min(1,Math.max(-1,y)))/(Math.PI*.62)*end;
+    const ridge=.0035*Math.pow(Math.max(0,Math.cos(phi*7+theta*1.2)),6)*Math.sin(theta)**2;
+    cp.setXYZ(i,Math.cos(phi)*Math.sin(theta)*(hairRX+ridge),Math.cos(theta)*(hairRY+ridge),Math.sin(phi)*Math.sin(theta)*(hairRZ+ridge));
+  }capGeo.computeVertexNormals();add(g,capGeo,hair,[0,hairCY,hairCZ]);
+  // Roll the open edge inwards, while keeping its visible rim outside the face.
+  // This replaces the coincident cap/skin triangles that produced a jagged edge.
+  const hairline=[];
+  for(let i=0;i<=96;i++){
+    const vertex=36*(96+1)+i;
+    hairline.push(new THREE.Vector3(cp.getX(vertex),cp.getY(vertex)+hairCY,cp.getZ(vertex)+hairCZ));
+  }
+  const hairlineCurve=new THREE.CatmullRomCurve3(hairline.slice(0,-1),true,'centripetal');
+  add(g,new THREE.TubeGeometry(hairlineCurve,192,.0022,6,true),hair);
   const locks=[
     [[[-.178,1.308,.080],[-.196,1.274,.116],[-.196,1.222,.133],[-.181,1.191,.137]],.030,hair],
     [[[-.121,1.353,.078],[-.142,1.316,.140],[-.133,1.259,.183],[-.105,1.219,.194]],.037,hairLight],
@@ -198,9 +263,18 @@ export function createPrince(){
     [[[.092,1.363,.055],[.096,1.326,.125],[.123,1.277,.172],[.161,1.239,.166]],.034,hair],
     [[[.163,1.318,.061],[.190,1.285,.103],[.202,1.235,.115],[.196,1.204,.120]],.027,hairLight],
   ];
-  for(const[points,width,mat]of locks){
-    const fitted=points.map(([x,y],i)=>[x,y,.222*Math.sqrt(Math.max(0,1-(x/.249)**2-((y-1.155)/.239)**2))-.005+(i===0||i===points.length-1?.001:.006)]);
-    paddedLock(g,mat,fitted,width,.013);
+  for(const[points,width]of locks){
+    const fitted=points.map(([x,y],i)=>[x,y,hairRZ*Math.sqrt(Math.max(0,1-(x/hairRX)**2-((y-hairCY)/hairRY)**2))+hairCZ+(i===0||i===points.length-1?-.003:.001)]);
+    paddedLock(g,hair,fitted,width*1.10,.006);
+  }
+  // Just two soft fringes cross the hairline. Their rounded tips interrupt the
+  // cap's neat arc without adding another row of leaves above the forehead.
+  for(const[points,width]of[
+    [[[-.115,1.300],[-.099,1.265],[-.062,1.233],[-.067,1.208]],.023],
+    [[[.067,1.318],[.101,1.276],[.115,1.244],[.103,1.218]],.021],
+  ]){
+    const fitted=points.map(([x,y],i)=>[x,y,hairRZ*Math.sqrt(Math.max(0,1-(x/hairRX)**2-((y-hairCY)/hairRY)**2))+hairCZ+(i===0?-.004:.003)]);
+    paddedLock(g,hair,fitted,width,.007,.46);
   }
   // One swept tuft grows out of the cap; its broad middle overlaps the crown.
   paddedLock(g,hairLight,[[-.045,1.346,.092],[-.035,1.378,.067],[-.004,1.402,.040],[.035,1.408,.022]],.031,.014);
@@ -209,7 +283,7 @@ export function createPrince(){
   const jacketFace=(x,y,lift=.0025)=>[x,y,.135*Math.sqrt(Math.max(0,1-(x/.195)**2-((y-.667)/.255)**2))+lift];
   stitch(g,greenThread,[jacketFace(0,.861),jacketFace(0,.76),jacketFace(0,.65),jacketFace(0,.526)],.0018);
   for(const side of[-1,1]){
-    stitch(g,greenThread,[jacketFace(side*.058,.862),jacketFace(side*.063,.831),jacketFace(side*.025,.807)],.0016);
+    clothPanel(g,lightGreen,[[side*.044,.914],[side*.103,.876],[side*.060,.824],[side*.018,.860]],jacketFace);
     stitch(g,greenThread,[jacketFace(side*.066,.720),jacketFace(side*.097,.712),jacketFace(side*.125,.720)],.0015);
   }
   for(const y of[.819,.741,.663]){
@@ -218,27 +292,36 @@ export function createPrince(){
     stitch(g,yellowThread,[[.006,y+.004,p[2]+.004],[.014,y-.004,p[2]+.004]],.0009);
   }
   const belt=add(g,new THREE.CylinderGeometry(.191,.194,.042,40,1,true),gold,[0,.618,0],[1,1,.70]);
-  const scarfMat=plush(0xe6c15e,{side:THREE.DoubleSide});
+  const scarfMat=plush(0xe6c15e,{side:THREE.DoubleSide,map:wovenMap});
   add(g,new THREE.CylinderGeometry(.096,.099,.066,40,1,true),scarfMat,[0,.944,0],[1,1,.86]);ball(g,scarfMat,[-.082,.937,.025],[.035,.039,.031]);
   for(const dy of[-.024,.024]){const hem=[];for(let i=0;i<=40;i++){const a=i/40*Math.PI*2,r=dy<0?.099:.097;hem.push([Math.sin(a)*r,.944+dy,Math.cos(a)*r*.86]);}stitch(g,hemThread,hem,.0012);}
   curvedRibbon(g,scarfMat,[[-.09,.949,-.014],[-.21,.985,-.045],[-.37,.983,-.056],[-.49,1.040,-.036],[-.60,1.028,-.005]],.092,hemThread);
   curvedRibbon(g,scarfMat,[[-.09,.924,-.008],[-.19,.913,-.049],[-.29,.957,-.070],[-.36,.944,-.074]],.057,hemThread);
-  g.userData.height=1.446;g.userData.style='soft-plush';finish(g);return addShortPile(g,new Set([green,lightGreen,gold,hair,hairLight,boot,scarfMat]),{seed:1605,length:.0075});
+  g.userData.height=1.446;g.userData.style='soft-plush';finish(g);return addShortPile(g,new Set([garment,green,lightGreen,gold,hair,hairLight,boot,scarfMat]),{seed:1605,length:.0075,exclude:p=>p.y>1.08&&p.y<1.27&&p.z>.08});
 }
 
 function softEar(g,mat,inner,side){
-  const ear=new THREE.Group();ear.position.set(side*.119,.593,.102);ear.rotation.z=-side*.18;g.add(ear);
-  const rings=[[0,.054,.030],[.035,.049,.028],[.085,.032,.022],[.127,.014,.013],[.145,.004,.004],[.148,0,0]],p=[],uv=[],idx=[],n=32;
+  const ear=new THREE.Group();ear.position.set(side*.123,.598,.102);ear.rotation.z=-side*.20;g.add(ear);
+  const rings=[[0,.056,.032],[.037,.050,.029],[.091,.032,.023],[.137,.014,.013],[.156,.004,.004],[.160,0,0]],p=[],uv=[],idx=[],n=32;
   for(let r=0;r<rings.length;r++)for(let i=0;i<=n;i++){
-    const a=i/n*Math.PI*2,[y,rx,rz]=rings[r];p.push(Math.sin(a)*rx,y,Math.cos(a)*rz-y*.12);uv.push(i/n,r/(rings.length-1));if(r<rings.length-1&&i<n){const k=r*(n+1)+i;idx.push(k,k+n+1,k+1,k+1,k+n+1,k+n+2);}
+    const a=i/n*Math.PI*2,[y,rx,rz]=rings[r];p.push(Math.sin(a)*rx,y,Math.cos(a)*rz-y*.12);uv.push(i/n,r/(rings.length-1));if(r<rings.length-1&&i<n){const k=r*(n+1)+i;idx.push(k,k+1,k+n+1,k+1,k+n+2,k+n+1);}
   }
   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();add(ear,geo,mat);
-  feltLeaf(ear,inner,[[0,.013,.031],[0,.045,.032],[0,.083,.023],[0,.118,.013]],.030,.0025);
+  feltLeaf(ear,inner,[[0,.013,.033],[0,.048,.033],[0,.090,.023],[0,.130,.013]],.031,.0025);
 }
 function plushTailGeometry(){
-  const points=[new THREE.Vector3(-.02,.273,-.223),new THREE.Vector3(-.13,.255,-.414),new THREE.Vector3(-.32,.17,-.52),new THREE.Vector3(-.47,.115,-.41)],curve=new THREE.CatmullRomCurve3(points),segments=48,sides=28,frames=curve.computeFrenetFrames(segments,false),p=[],uv=[],idx=[],colors=[],rust=new THREE.Color(0xc08045),ivory=new THREE.Color(0xf0dfbf);
-  for(let i=0;i<=segments;i++){const t=i/segments,center=curve.getPoint(t),r=.017+.132*Math.pow(Math.sin(Math.PI*t),.62);for(let j=0;j<=sides;j++){const a=j/sides*Math.PI*2,off=frames.normals[i].clone().multiplyScalar(Math.cos(a)*r).addScaledVector(frames.binormals[i],Math.sin(a)*r*.92);p.push(center.x+off.x,center.y+off.y,center.z+off.z);uv.push(j/sides,t);const edge=.64+.018*Math.sin(a*5),c=t>edge?ivory:rust;colors.push(c.r,c.g,c.b);if(i<segments&&j<sides){const k=i*(sides+1)+j;idx.push(k,k+sides+1,k+1,k+1,k+sides+1,k+sides+2);}}}
-  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();return geo;
+  const points=[new THREE.Vector3(-.02,.273,-.223),new THREE.Vector3(-.14,.278,-.414),new THREE.Vector3(-.36,.224,-.49),new THREE.Vector3(-.49,.188,-.28)],curve=new THREE.CatmullRomCurve3(points),segments=48,sides=28,frames=curve.computeFrenetFrames(segments,false),p=[],uv=[],idx=[],colors=[],rust=new THREE.Color(0xc08045),ivory=new THREE.Color(0xf0dfbf);
+  for(let i=0;i<=segments;i++){const t=i/segments,center=curve.getPoint(t),r=.017+.146*Math.pow(Math.sin(Math.PI*t),.62);for(let j=0;j<=sides;j++){const a=j/sides*Math.PI*2,off=frames.normals[i].clone().multiplyScalar(Math.cos(a)*r).addScaledVector(frames.binormals[i],Math.sin(a)*r*.92);p.push(center.x+off.x,center.y+off.y,center.z+off.z);uv.push(j/sides,t);const edge=.61+.018*Math.sin(a*5),c=t>edge?ivory:rust;colors.push(c.r,c.g,c.b);if(i<segments&&j<sides){const k=i*(sides+1)+j;idx.push(k,k+1,k+sides+1,k+1,k+sides+2,k+sides+1);}}}
+  for(const end of[0,1]){
+    const center=curve.getPoint(end),vertex=p.length/3,offset=end*segments*(sides+1),c=end?ivory:rust;
+    p.push(center.x,center.y,center.z);uv.push(.5,end);colors.push(c.r,c.g,c.b);
+    for(let j=0;j<sides;j++)end?idx.push(vertex,offset+j,offset+j+1):idx.push(vertex,offset+j+1,offset+j);
+  }
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();
+  geo.userData.seamPoints=[.49,.57,.65,.73,.81].map(t=>{
+    const point=curve.getPoint(t),tangent=curve.getTangent(t),up=Y.clone().addScaledVector(tangent,-Y.dot(tangent)).normalize();
+    return point.addScaledVector(up,(.017+.146*Math.pow(Math.sin(Math.PI*t),.62))*.94+.001).toArray();
+  });return geo;
 }
 export function createFox(){
   const g=new THREE.Group();g.name='little-fox';const rust=plush(0xc08045),inner=plush(0xefcfab),dark=thread(0x44352d),cream=plush(0xf0dfbf),seam=thread(0xc59e72);
@@ -247,20 +330,35 @@ export function createFox(){
     c.copy(base).lerp(light,.12);const cheek=Math.max(Math.exp(-(((x-.083)/.087)**2+((y-.444)/.080)**2)),Math.exp(-(((x+.083)/.087)**2+((y-.444)/.080)**2))),front=THREE.MathUtils.smoothstep(z,.185,.257),bib=(1-THREE.MathUtils.smoothstep(Math.abs(x),.085,.126))*THREE.MathUtils.smoothstep(z,.13,.192)*(1-THREE.MathUtils.smoothstep(y,.355,.41));
     const muzzle=THREE.MathUtils.smoothstep(z,.277,.307)*(1-THREE.MathUtils.smoothstep(y,.48,.51));c.lerp(ivory,Math.max(THREE.MathUtils.smoothstep(cheek,.20,.66)*front,bib,muzzle));if(y<.082)c.lerp(ivory,1-THREE.MathUtils.smoothstep(y,.053,.082));return c;
   };
-  const body=sculpt('plush-fox-body',[[0,.246,-.044,.151,.190,.206],[0,.393,.126,.122,.121,.111],[0,.493,.158,.171,.157,.152],[0,.447,.274,.079,.063,.065],[0,.432,.315,.042,.034,.035]],
+  // Two smoothly joined cheek lobes give the face its fox-like breadth while
+  // the small tapered muzzle stays soft, rather than becoming a dog mask.
+  const body=sculpt('plush-fox-body-r1',[[0,.246,-.044,.151,.190,.206],[0,.393,.126,.122,.121,.111],[0,.496,.158,.174,.154,.149],[-.111,.458,.177,.091,.074,.106],[.111,.458,.177,.091,.074,.106],[0,.446,.279,.074,.054,.078],[0,.431,.338,.036,.029,.038]],
     [[[-.09,.258,.108],[-.096,.040,.153],.047,.044],[[.09,.258,.108],[.096,.040,.153],.047,.044],[[-.107,.205,-.154],[-.115,.045,-.098],.068,.049],[[.107,.205,-.154],[.115,.045,-.098],.068,.049]],
-    [[-.215,-.020,-.286],[.215,.680,.374]],paint);
+    [[-.232,-.020,-.286],[.232,.680,.398]],paint);
   add(g,body,plush(0xffffff,{vertexColors:true}));
   for(const side of[-1,1]){
     softEar(g,rust,inner,side);
     const x=side*.071,eye=ball(g,dark,[x,.523,.294],[.0145,.019,.0045]);eye.rotation.y=side*.25;
   }
-  ball(g,dark,[0,.441,.350],[.020,.013,.006]);
-  stitch(g,dark,[[-.018,.418,.338],[0,.411,.345],[.018,.418,.338]],.0025);
-  add(g,plushTailGeometry(),plush(0xffffff,{vertexColors:true}));
+  ball(g,dark,[0,.436,.375],[.018,.012,.006]);
+  stitch(g,dark,[[-.016,.413,.365],[0,.408,.369],[.016,.413,.365]],.0022);
+  const tailGeo=plushTailGeometry();add(g,tailGeo,plush(0xffffff,{vertexColors:true}));
   // Quiet seam marks on the tail and paws read as fabric, without noisy fur.
-  stitch(g,seam,[[-.37,.252,-.455],[-.411,.218,-.431],[-.445,.178,-.397]],.0018);
+  stitch(g,seam,tailGeo.userData.seamPoints,.0018);
   g.userData.shoulderHeight=.39;g.userData.height=.75;g.userData.style='soft-plush';finish(g);
+  // A tiny curious head tilt is smoothly distributed through the neck; the
+  // embroidered face and ears move together, and all four paws stay planted.
+  const pivot=new THREE.Vector3(0,.387,.148),point=new THREE.Vector3(),normal=new THREE.Vector3(),rotation=new THREE.Quaternion(),axis=new THREE.Vector3(0,0,1);
+  for(const mesh of g.children){
+    const p=mesh.geometry.attributes.position,n=mesh.geometry.attributes.normal;
+    for(let i=0;i<p.count;i++){
+      point.fromBufferAttribute(p,i);const weight=THREE.MathUtils.smoothstep(point.y,.37,.49)*THREE.MathUtils.smoothstep(point.z,-.04,.08);
+      if(weight===0)continue;rotation.setFromAxisAngle(axis,.055*weight);
+      point.sub(pivot).applyQuaternion(rotation).add(pivot);p.setXYZ(i,point.x,point.y,point.z);
+      normal.fromBufferAttribute(n,i).applyQuaternion(rotation);n.setXYZ(i,normal.x,normal.y,normal.z);
+    }
+    mesh.geometry.computeBoundingBox();mesh.geometry.computeBoundingSphere();
+  }
   const furMaterials=new Set(g.children.filter(m=>m.material.isMeshPhysicalMaterial).map(m=>m.material));
   return addShortPile(g,furMaterials,{seed:2209,length:.0085,exclude:p=>(p.z>.275&&Math.abs(Math.abs(p.x)-.071)<.025&&Math.abs(p.y-.527)<.031)||(p.z>.329&&Math.abs(p.x)<.035&&p.y>.398&&p.y<.471)});
 }

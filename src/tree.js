@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { rnd, rr, srand, mesh, makeInteractive, addCircleCollider, starShape, starFlareTexture, knitTexture, radialSprite, canvasTex, state } from './util.js';
 import { candyCane } from './cabin.js';
+import { Batcher } from './batch.js';
 import { sfxBell, sfxSoft } from './audio.js';
 
 export const TREE = { x: 3.05, z: -2.45, H: 2.75, R: 0.92 };
@@ -27,6 +28,45 @@ function spiralRibbon(radiusAt, height, width, edgeOffset) {
   return geometry;
 }
 
+// A short fir branchlet: paired fine needles follow a curved central shoot.
+// It lies along the bough rather than pointing out as a long solid cone.
+function firSprigGeometry() {
+  const positions = [], indices = [], uvs = [];
+  function blade(root, tip, halfWidth) {
+    const direction = tip.clone().sub(root).normalize();
+    const side = new THREE.Vector3(-direction.y, direction.x, 0).multiplyScalar(halfWidth);
+    const middle = root.clone().lerp(tip, .46); middle.z += .002;
+    const start = positions.length / 3;
+    for (const p of [root, middle.clone().add(side), tip, middle.clone().sub(side)]) positions.push(...p.toArray());
+    uvs.push(.5,0,0,.46,.5,1,1,.46);
+    indices.push(start,start+1,start+2,start,start+2,start+3);
+  }
+  blade(new THREE.Vector3(0,0,0),new THREE.Vector3(0,.164,.006),.0018);
+  for (let row = 0; row < 7; row++) for (const sign of [-1,1]) {
+    const y = .012 + row * .018, spread = .038 - row * .0024;
+    blade(new THREE.Vector3(0,y,.004*Math.sin(row*.6)),
+      new THREE.Vector3(sign*spread,y+.032-row*.001,.008 + (row%2)*.002),.0035);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+  geometry.setIndex(indices); geometry.computeVertexNormals();
+  return geometry;
+}
+
+function firSurfaceTexture(relief = false) {
+  const texture = canvasTex(256,256,(c,W,H) => {
+    c.fillStyle = relief ? '#727272' : '#102e22'; c.fillRect(0,0,W,H);
+    for (let i = 0; i < 390; i++) {
+      const x = (i*73.31)%W, y = (i*41.73)%H, lean = i%2 ? 1 : -1;
+      c.strokeStyle = relief ? (i%3 ? '#868686' : '#666666') : ['#183b2c','#204531','#153527'][i%3];
+      c.lineWidth = 1 + (i%3)*.25; c.beginPath(); c.moveTo(x,y);
+      c.lineTo(x+lean*(3+i%5),y+8+i%7); c.stroke();
+    }
+  }, { repeat:[5,2],srgb:!relief,aniso:8 });
+  return texture;
+}
+
 export function buildTree(room, fx) {
   srand(777);
   const g = new THREE.Group(); g.name = 'tree';
@@ -47,48 +87,60 @@ export function buildTree(room, fx) {
   const skirtTrim = mesh(new THREE.TorusGeometry(0.94, 0.018, 8, 64), new THREE.MeshStandardMaterial({ color: 0xd3b17a, roughness: 0.78 }), 0, 0.008, 0, g);
   skirtTrim.rotation.x = Math.PI / 2;
   // trunk
-  mesh(new THREE.CylinderGeometry(0.06, 0.09, H * 0.7, 10), new THREE.MeshStandardMaterial({ color: 0x3b2614, roughness: 0.9 }), 0, H * 0.35, 0, body);
+  const branchMat = new THREE.MeshStandardMaterial({ color: 0x3b2614, roughness: .9 });
+  mesh(new THREE.CylinderGeometry(.022, .09, H - .04, 10), branchMat, 0, (H - .04) / 2, 0, body);
 
   // inner mass tiers
-  const massMat = new THREE.MeshStandardMaterial({ color: 0x15392a, roughness: 0.95 });
-  const tiers = 9;
+  const massMat = new THREE.MeshStandardMaterial({ map: firSurfaceTexture(), bumpMap: firSurfaceTexture(true), bumpScale: .003, roughness: .98 });
+  const tiers = 7;
   for (let i = 0; i < tiers; i++) {
-    const h0 = (i / tiers) * H * 0.92 + 0.05;
-    const r = radiusAt(h0) * 0.9, th = H / tiers * 1.55;
-    const c = mesh(new THREE.ConeGeometry(r, th, 24, 1, true), massMat, 0, h0 + th / 2, 0, body);
-    c.rotation.y = rnd() * 6;
+    const h0 = Math.pow(i / tiers, 1.05) * H * .91 + .055;
+    const r = radiusAt(h0) * .82, th = H / tiers * (1.40 - i * .035), phase = i * 1.19;
+    const bough = new THREE.ConeGeometry(r, th, 40, 5, true), pos = bough.attributes.position;
+    for (let j = 0; j < pos.count; j++) {
+      const x = pos.getX(j), z = pos.getZ(j), radius = Math.hypot(x, z), t = THREE.MathUtils.clamp(pos.getY(j) / th + .5, 0, 1);
+      if (radius < 1e-6) continue;
+      const a = Math.atan2(z, x), scallop = 1 + .045 * Math.cos(a * (11 - i) + phase);
+      const curved = Math.pow(Math.max(.0001, 1 - t), .78) / Math.max(.0001, 1 - t);
+      pos.setXYZ(j, x * scallop * curved, pos.getY(j) - .018 * Math.cos(a * (11 - i) + phase) * (1 - t) ** 2, z * scallop * curved);
+    }
+    bough.computeVertexNormals();
+    const c = mesh(bough, massMat, 0, h0 + th / 2, 0, body); c.name = 'cabin-fir-bough';
   }
 
-  // needle clusters — InstancedMesh, layered
-  const needleGeo = new THREE.ConeGeometry(0.026, 0.24, 5, 1);
-  needleGeo.scale(1, 1, 0.6);
-  needleGeo.translate(0, 0.12, 0);
-  const needleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.0, vertexColors: false });
-  const N = 4200;
+  // Fine overlapping sprays form the visible surface; dark inset boughs only
+  // close small gaps. Preserve the old random placement stream for ornaments.
+  const needleGeo = firSprigGeometry();
+  const needleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .93, metalness: 0, side: THREE.DoubleSide });
+  const N = 2800;
   const needles = new THREE.InstancedMesh(needleGeo, needleMat, N);
+  needles.name = 'cabin-fir-sprigs';
   needles.castShadow = true; needles.receiveShadow = true;
   const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  const colA = new THREE.Color(0x173b2a), colB = new THREE.Color(0x2e6045), colC = new THREE.Color(0x567651), col = new THREE.Color();
-  const surface = []; // for ornament placement
-  for (let i = 0; i < N; i++) {
+  const basis = new THREE.Matrix4(), across = new THREE.Vector3(), along = new THREE.Vector3(), normal = new THREE.Vector3();
+  const colA = new THREE.Color(0x143b2b), colB = new THREE.Color(0x2a5641), colC = new THREE.Color(0x41624d), col = new THREE.Color();
+  const surface = []; // ornament coordinates remain identical to Round 2
+  for (let i = 0; i < 4200; i++) {
     const hRaw = Math.pow(rnd(), 0.8) * H * 0.96;
-    // layered: compress into tiers
-    const tierH = H / 9;
-    const ti = Math.floor(hRaw / tierH);
-    const local = (hRaw - ti * tierH) / tierH;
+    const tierH = H / 9, ti = Math.floor(hRaw / tierH), local = (hRaw - ti * tierH) / tierH;
     const h = ti * tierH + local * tierH;
-    const r = radiusAt(h) * rr(0.8, 1.0);
-    const a = rnd() * Math.PI * 2;
-    const p = new THREE.Vector3(Math.cos(a) * r * 0.78, h, Math.sin(a) * r * 0.78);
-    const dir = new THREE.Vector3(Math.cos(a), -0.18 - local * 0.25 + rr(-0.12, 0.12), Math.sin(a)).normalize();
-    q.setFromUnitVectors(up, dir);
-    const len = (0.26 + r * 0.72) * rr(0.8, 1.2);
-    s.set(1, len, 1);
-    mtx.compose(p, q, s);
-    needles.setMatrixAt(i, mtx);
-    col.copy(colA).lerp(rnd() < 0.5 ? colB : colC, rnd() * 0.9);
-    needles.setColorAt(i, col);
-    if (local > 0.5 && h > 0.12) surface.push({ h, a, r: radiusAt(h) * 1.015 });
+    const r = radiusAt(h) * rr(.8,1), a = rnd() * Math.PI * 2;
+    const lean = rr(-.12,.12), variation = rr(.8,1.2);
+    col.copy(colA).lerp(rnd() < .5 ? colB : colC, rnd() * .85);
+    if (i < N) {
+      // Branchlets sit almost tangent to the drooping canopy; each individual
+      // needle is only 3–5 cm, avoiding a radial hedgehog silhouette.
+      const radius = radiusAt(h) * .925 + (r / Math.max(.0001,radiusAt(h)) - .8) * .10;
+      v.set(Math.cos(a)*radius,h,Math.sin(a)*radius);
+      across.set(-Math.sin(a),0,Math.cos(a));
+      along.set(Math.cos(a)*(.42+lean),-.91,Math.sin(a)*(.42+lean)).normalize();
+      normal.crossVectors(across,along).normalize();
+      basis.makeBasis(across,along,normal); q.setFromRotationMatrix(basis);
+      const scale = (.72 + .30 * Math.min(1,r/R)) * variation;
+      s.set(scale,scale,scale); mtx.compose(v,q,s);
+      needles.setMatrixAt(i,mtx); needles.setColorAt(i,col);
+    }
+    if (local > .5 && h > .12) surface.push({h,a,r:radiusAt(h)*1.015});
   }
   body.add(needles);
 
@@ -145,6 +197,25 @@ export function buildTree(room, fx) {
   const ballCols = [0x9e2630, 0xc9a86c, 0xe8dcc4, 0x8f3043, 0x69806a];
   const balls = new THREE.InstancedMesh(ballGeo, ballMat, 58);
   const caps = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.014, 0.017, 0.014, 8), ribbonGold, 58);
+  const branchBatch = new Batcher();
+  const anchors = [];
+  const meshTop = object => {
+    object.updateMatrix();
+    const positions = object.geometry.attributes.position, top = new THREE.Vector3(0, -Infinity, 0), point = new THREE.Vector3();
+    for (let i = 0; i < positions.count; i++) {
+      point.fromBufferAttribute(positions, i).applyMatrix4(object.matrix);
+      if (point.y > top.y) top.copy(point);
+    }
+    return top;
+  };
+  function hangFromBranch(itemTop) {
+    const anchor = itemTop.clone().add(new THREE.Vector3(0, .025, 0));
+    const root = new THREE.Vector3(0, Math.min(H - .045, anchor.y + .035), 0);
+    const middle = root.clone().lerp(anchor, .6).add(new THREE.Vector3(0, .018, 0));
+    branchBatch.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([root, middle, anchor]), 8, .0045, 5), branchMat);
+    branchBatch.add(new THREE.CylinderGeometry(.0008, .0008, .025, 4), ribbonGold, [anchor.x, anchor.y - .0125, anchor.z]);
+    anchors.push({ branch: anchor.toArray(), item: itemTop.toArray() });
+  }
   for (let i = 0; i < 58; i++) {
     const sfc = surface[Math.floor(rnd() * surface.length)];
     const sc = rr(0.7, 1.4) * (1 - sfc.h / H * 0.4);
@@ -152,6 +223,7 @@ export function buildTree(room, fx) {
     mtx.compose(bp, q.identity(), s.set(sc, sc, sc));
     balls.setMatrixAt(i, mtx); balls.setColorAt(i, col.set(ballCols[i % ballCols.length]));
     bp.y += 0.057 * sc; mtx.compose(bp, q, s); caps.setMatrixAt(i, mtx);
+    hangFromBranch(bp.clone().add(new THREE.Vector3(0, .007 * sc, 0)));
   }
   balls.castShadow = true; body.add(balls, caps);
 
@@ -161,6 +233,7 @@ export function buildTree(room, fx) {
     const cc = candyCane(0.13);
     cc.position.set(Math.cos(sfc.a) * sfc.r, sfc.h - 0.1, Math.sin(sfc.a) * sfc.r);
     cc.rotation.y = -sfc.a + Math.PI / 2; body.add(cc);
+    hangFromBranch(meshTop(cc));
   }
   // 3D snowflake ornaments
   const flakeShape = new THREE.Shape();
@@ -171,6 +244,7 @@ export function buildTree(room, fx) {
     const sfc = surface[Math.floor(rnd() * surface.length)];
     const f = mesh(flakeGeo, flakeMat, Math.cos(sfc.a) * (sfc.r + 0.02), sfc.h - 0.05, Math.sin(sfc.a) * (sfc.r + 0.02), body);
     f.rotation.y = -sfc.a + Math.PI / 2;
+    hangFromBranch(meshTop(f));
   }
   // metal bells (detachable)
   const bellProfile = [];
@@ -191,7 +265,10 @@ export function buildTree(room, fx) {
     bell.scale.setScalar(1.15);
     body.add(bell);
     bells.push({ obj: bell, home, attached: true, parent: body, freq: 1200 + i * 90 });
+    hangFromBranch(home.clone().add(new THREE.Vector3(0, .088 * 1.15, 0)));
   }
+  branchBatch.build(body, 'cabin-fir-branches-and-hangers');
+  body.userData.ornamentAnchors = anchors;
 
   // topper star
   const starGeo = new THREE.ExtrudeGeometry(starShape(0.15, 0.065), { depth: 0.04, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 });

@@ -1,0 +1,311 @@
+{
+  "base": "v1.4.0",
+  "final": "v1.5.0",
+  "rounds": [
+    {
+      "round": 1,
+      "groups": {
+        "characters": {
+          "plush.js": {
+            "sha256": "1048361b4ce8d785bbca493aa888254f1a948af660e054bc67043a58565ca81d",
+            "changed": true
+          },
+          "boy.js": {
+            "sha256": "15286ceef1eedf2bc324c34ff16bbb5f065577676f84b4f713e451b8bf7be74f",
+            "changed": true
+          }
+        },
+        "cabin": {
+          "cabin.js": {
+            "sha256": "e749ee3dba558292b1e18a9914594664d697f0c287569686d7f52136b41887df",
+            "changed": true
+          },
+          "bed.js": {
+            "sha256": "0b21ef2d8748f250a7235b025c19a3721f27dffa6e79bf9fc81719df7269bafc",
+            "changed": true
+          },
+          "tree.js": {
+            "sha256": "d8245a01ab3c5305178f172126f0c89be4345e6581374448667d1c1e1beb02d4",
+            "changed": true
+          },
+          "gifts.js": {
+            "sha256": "0e81492e8c4310871223bd7626ecd380314e13595029cb0f0c07d6f2fe6c7356",
+            "changed": true
+          }
+        },
+        "planet": {
+          "roseplanet.js": {
+            "sha256": "d58a5732343117b8534720fc22d45fba5fb847ef301eddb3e88f18e6b9c30c76",
+            "changed": true
+          },
+          "story-characters.js": {
+            "sha256": "ee91f6d66316c5d04d92268315f52d1544c87ff084f6fa8801f00f52646d0437",
+            "changed": true
+          }
+        },
+        "environment": {
+          "roof.js": {
+            "sha256": "87b371531b0577a2c5f6059d280f85c03ca5ea6e976b8709be0a54ebd394dcce",
+            "changed": false
+          },
+          "roof-botany.js": {
+            "sha256": "76fc21db719db4c48290e57aebff069e3f06f388822d4fe46ab07a896e111025",
+            "changed": true
+          },
+          "ship.js": {
+            "sha256": "67a95f1948e8802f052b5933f1839237d194a1930fa06884f02b43bb5e148112",
+            "changed": true
+          },
+          "sky.js": {
+            "sha256": "d7590d28e354fb73f8a453a91b20aaa5d805c96e7df86cc1b6d24e482c0a564b",
+            "changed": false
+          }
+        }
+      }
+    },
+    {
+      "round": 2,
+      "groups": {
+        "characters": {
+          "plush.js": {
+            "sha256": "5341a557885bf519740f790dd9a6aeb91b8194b1fea66a9471b5901a375633e2",
+            "changed": true
+          },
+          "boy.js": {
+            "sha256": "022316876b29f9979091b78cc5575c205e128ca59ea2f0cf105fc78ff06df1f9",
+            "changed": true
+          }
+        },
+        "cabin": {
+          "cabin.js": {
+            "sha256": "313443e5767d469f48dbaff658c3070247a1f9b532577682034388a5303e5e13",
+            "changed": true
+          },
+          "bed.js": {
+            "sha256": "357863d4aceffd99396c3f3ee82fb4182acc6c9dbe5a8f3ea5bd17c48489d398",
+            "changed": true
+          },
+          "tree.js": {
+            "sha256": "de62339a23c4007689d3c714d6956ae256aa840bbb485686f7b44b14e3a616ec",
+            "changed": true
+          },
+          "gifts.js": {
+            "sha256": "6d047197aabd84db677db2f7ba7ee20073725d30a463351a0a744ecee558c2fd",
+            "changed": true
+          }
+        },
+        "planet": {
+          "roseplanet.js": {
+            "sha256": "ecb47e0a21c93049af3387b391928a57a7135ed909122197f1364c8dd51bc98f",
+            "changed": true
+          },
+          "story-characters.js": {
+            "sha256": "e1d86ab8562324465a01899bfedebc24564f87309c66dbfdfdd8acfbcdfe9507",
+            "changed": true
+          }
+        },
+        "environment": {
+          "roof.js": {
+            "sha256": "0387eba5e535b44f1a33e76b9ee7e445255917b37b8c600adf39d4e85a1d36f4",
+            "changed": true
+          },
+          "roof-botany.js": {
+            "sha256": "bdabf36886126613629f1a3013fa48de3c261b7b58d33d5b0cb39c56de04553d",
+            "changed": true
+          },
+          "ship.js": {
+            "sha256": "a0b8137002e76e308a16c2d6eddb7f0578e0d3418875931d574b9db8a5abb30a",
+            "changed": true
+          },
+          "sky.js": {
+            "sha256": "d7590d28e354fb73f8a453a91b20aaa5d805c96e7df86cc1b6d24e482c0a564b",
+            "changed": false
+          }
+        }
+      }
+    },
+    {
+      "round": 3,
+      "groups": {
+        "characters": {
+          "plush.js": {
+            "sha256": "a7f278ab1ceecd6f9f09cece987ad4bf2670c3c6127eff3327db4fcd5d0e409c",
+            "changed": true
+          },
+          "boy.js": {
+            "sha256": "173dc6f37d6fe2af0c2a159395adaa254b90e0b70a590f570adb8173c51a7861",
+            "changed": true
+          }
+        },
+        "cabin": {
+          "cabin.js": {
+            "sha256": "182059438da8166881e5d93e750c4bf396fc1c81c7dd42cdc03445fae9a3319f",
+            "changed": true
+          },
+          "bed.js": {
+            "sha256": "e81eede88968282486cdf3792ee1db3f93829d3b47e04a6cce8c8e618baad395",
+            "changed": true
+          },
+          "tree.js": {
+            "sha256": "2c453f77376ee797809c83afd9496306472db9ffbdae9e99ef8fd57fa03b3c30",
+            "changed": true
+          },
+          "gifts.js": {
+            "sha256": "412d93df0c33b60e1a27e6b59e6a9ec2ea6873ca62255ec6e60fc93fcc1a9b39",
+            "changed": true
+          }
+        },
+        "planet": {
+          "roseplanet.js": {
+            "sha256": "c89e54555c6b6e00c396d34902fde13207f4f805a7a2b5cf7ef15d48a2601962",
+            "changed": true
+          },
+          "story-characters.js": {
+            "sha256": "d8a3621c1b8167ccacb4a58bde8eb4f8f6b0f6cac9963937cde3474c32bed0da",
+            "changed": true
+          }
+        },
+        "environment": {
+          "roof.js": {
+            "sha256": "bee1ed49c9fae12139971e2ec06f081760d90ed5734c1a6faed6dbbe8724acbd",
+            "changed": true
+          },
+          "roof-botany.js": {
+            "sha256": "789326f3e3aff0a4f9a21da6afe889e0a940355d740c821e6337f8f1c3ec8752",
+            "changed": true
+          },
+          "ship.js": {
+            "sha256": "f67cb76d4203ae4c62399abe0e992785458239ee23eae77f03f9aca12f42e768",
+            "changed": true
+          },
+          "sky.js": {
+            "sha256": "d7590d28e354fb73f8a453a91b20aaa5d805c96e7df86cc1b6d24e482c0a564b",
+            "changed": false
+          }
+        }
+      }
+    },
+    {
+      "round": 4,
+      "groups": {
+        "characters": {
+          "plush.js": {
+            "sha256": "87cb328b50c1b6bbd433d13fc93ab855e7316106b7977f5df01d118c994227c8",
+            "changed": true
+          },
+          "boy.js": {
+            "sha256": "d5592cfb14bf974dc407722a0cf85f0a6a3532e101344072231da1b9aa73c34e",
+            "changed": true
+          }
+        },
+        "cabin": {
+          "cabin.js": {
+            "sha256": "182059438da8166881e5d93e750c4bf396fc1c81c7dd42cdc03445fae9a3319f",
+            "changed": false
+          },
+          "bed.js": {
+            "sha256": "e81eede88968282486cdf3792ee1db3f93829d3b47e04a6cce8c8e618baad395",
+            "changed": false
+          },
+          "tree.js": {
+            "sha256": "2c453f77376ee797809c83afd9496306472db9ffbdae9e99ef8fd57fa03b3c30",
+            "changed": false
+          },
+          "gifts.js": {
+            "sha256": "b9b8219d04b3375dc983d825d01089992dde76323f33a6b753a39aae88d82472",
+            "changed": true
+          }
+        },
+        "planet": {
+          "roseplanet.js": {
+            "sha256": "a5c2fe02e6ba07c6c72e7eefaa6f9558d2536cdb921374519eb3e5ef5d9e4879",
+            "changed": true
+          },
+          "story-characters.js": {
+            "sha256": "3116b52fa41ca2448cbf4821ebf2cdd9b3a1f15b51a110421cca3e400b966092",
+            "changed": true
+          }
+        },
+        "environment": {
+          "roof.js": {
+            "sha256": "9d3a0761dfd92b341aa293a0f46020c20f04376fe4436e428db43ea8fcc9c530",
+            "changed": true
+          },
+          "roof-botany.js": {
+            "sha256": "9913bf9e2c9f4e2503c1c8962c1ed9092317ad6c5ee8ce90225e79ce89981a26",
+            "changed": true
+          },
+          "ship.js": {
+            "sha256": "825d8b0881ec84f85726413cf27e8f56c9b071857156183c07deee7092db5aee",
+            "changed": true
+          },
+          "sky.js": {
+            "sha256": "d7590d28e354fb73f8a453a91b20aaa5d805c96e7df86cc1b6d24e482c0a564b",
+            "changed": false
+          }
+        }
+      }
+    },
+    {
+      "round": 5,
+      "groups": {
+        "characters": {
+          "plush.js": {
+            "sha256": "9f1cfa582ffb6f20d62713a4921b11824f04bed32c3e6f441886e76482978b1f",
+            "changed": true
+          },
+          "boy.js": {
+            "sha256": "5ce4cb3e721fb10f3d1a2a60fe1ba8eeea5f53ccb23f4f91c370279e4d4c1979",
+            "changed": true
+          }
+        },
+        "cabin": {
+          "cabin.js": {
+            "sha256": "1f354ed600fe49c782d3e5cfbfdac2f18c33360c7fb8cb98491cd97a02b40c52",
+            "changed": true
+          },
+          "bed.js": {
+            "sha256": "e81eede88968282486cdf3792ee1db3f93829d3b47e04a6cce8c8e618baad395",
+            "changed": false
+          },
+          "tree.js": {
+            "sha256": "2c453f77376ee797809c83afd9496306472db9ffbdae9e99ef8fd57fa03b3c30",
+            "changed": false
+          },
+          "gifts.js": {
+            "sha256": "48cf66c2352087e55c064a6211fb9eaa8c9845e6c6dbb27e92f82cf90261b0ca",
+            "changed": true
+          }
+        },
+        "planet": {
+          "roseplanet.js": {
+            "sha256": "4f43ceb154cd21e36a1448fe7f4b3b19505a3a3f24d26b880442482196f4e266",
+            "changed": true
+          },
+          "story-characters.js": {
+            "sha256": "f8719194c61583e0f39e40e07be9d8edc1d31d640f205d164bc77bd3c7588359",
+            "changed": true
+          }
+        },
+        "environment": {
+          "roof.js": {
+            "sha256": "3051355af388b9c3120cd2d39d1c08535ced7a07820c7191964e9a05985a239a",
+            "changed": true
+          },
+          "roof-botany.js": {
+            "sha256": "4c0a7a48e25173affb2d23895059846b2959c1fddb1bfe36418f23eb0e8a9d6a",
+            "changed": true
+          },
+          "ship.js": {
+            "sha256": "df6a258e55796018c8f7e1642ff0d4cd0e058d84e694ba022edefca201136721",
+            "changed": true
+          },
+          "sky.js": {
+            "sha256": "d7590d28e354fb73f8a453a91b20aaa5d805c96e7df86cc1b6d24e482c0a564b",
+            "changed": false
+          }
+        }
+      }
+    }
+  ]
+}

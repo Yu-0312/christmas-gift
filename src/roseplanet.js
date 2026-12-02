@@ -12,6 +12,15 @@ const MAIN_PATH = [[-4.45,.75],[-3.45,1.05],[-2.95,1.72],[-1.95,1.82],[-1.05,.70
 const ENTRY_PATH = [[2.45,3.90],[3.2,3.25],[3.95,2.45],[3.8,1.9]];
 const ROSE_PATH = [[-1.05,.70],[-.60,.05],[-.60,-.95],[-.60,-1.9]];
 const CAN_HOME = { x: 3.45, z: 1.22, yaw: -.35, lift: .10 };
+// Subtle long wood fibres, generated locally; the colour is supplied by each
+// timber material, so walls, chair and trim share grain without looking tiled.
+const woodPixels=new Uint8Array(128*64*4);
+for(let y=0;y<64;y++)for(let x=0;x<128;x++){
+  const i=(y*128+x)*4,grain=Math.sin(x*.49+Math.sin(y*.07)*.8)+.35*Math.sin(x*1.73+y*.013),value=242+Math.round(grain*7);
+  woodPixels[i]=woodPixels[i+1]=woodPixels[i+2]=value;woodPixels[i+3]=255;
+}
+const woodGrain=new THREE.DataTexture(woodPixels,128,64);woodGrain.colorSpace=THREE.SRGBColorSpace;
+woodGrain.wrapS=woodGrain.wrapT=THREE.RepeatWrapping;woodGrain.magFilter=THREE.LinearFilter;woodGrain.minFilter=THREE.LinearMipmapLinearFilter;woodGrain.generateMipmaps=true;woodGrain.needsUpdate=true;
 
 // The navigation footprint follows the same local dome and prop positions as
 // the diorama. It is independent of rendering, so walking can be verified in Node.
@@ -88,6 +97,8 @@ export function buildRosePlanet(scene) {
     terra: lam(0x986b4c), roof: lam(0x446f6b), black: lam(0x302e2c),
     amber: new THREE.MeshBasicMaterial({ color: 0xffdb8d }),
   };
+  for(const key of ['wood','darkWood','edge']){mat[key].map=woodGrain;mat[key].roughness=.91;}
+  mat.roof.roughness=.65;mat.roof.metalness=.16;
   const add = (g, geo, material, x = 0, y = 0, z = 0, scale) => {
     const m = new THREE.Mesh(geo, material); m.position.set(x, y, z);
     if (scale) m.scale.set(...scale); g.add(m); return m;
@@ -106,6 +117,13 @@ export function buildRosePlanet(scene) {
     const normal = new THREE.Vector3(x * SQUASH / R, 1, z * SQUASH / R).normalize();
     anchor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
     anchor.rotateY(yaw); anchor.add(obj); parent.add(anchor); return anchor;
+  };
+  // Small contact-sensitive props use the exact ellipsoid tangent. Keeping this
+  // local to feet/chair leaves the established shed and can transforms intact.
+  const placeGrounded = (obj,x,z,yaw=0,parent=fixed) => {
+    const anchor=place(obj,x,z,.001,yaw,parent);
+    anchor.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),navigation.normalAt(x,z));
+    anchor.rotateY(yaw);return anchor;
   };
 
   const terrain = new THREE.SphereGeometry(R, 104, 72), pos = terrain.attributes.position, v = new THREE.Vector3();
@@ -173,8 +191,24 @@ export function buildRosePlanet(scene) {
   // Three quiet ripples and stepping stones catch the sunset.
   const rippleMat = lam(0xc8ebde, 0.12, { transparent: true, opacity: 0.48 });
   for (let i = 0; i < 3; i++) {
-    const ring = add(fixed, new THREE.TorusGeometry(.17 + i * .11, .009, 5, 40), rippleMat, 1.0, topY(1.0, 2.45) + .07 + i * .008, 2.45);
-    ring.rotation.x = -Math.PI / 2; ring.scale.y = .75;
+    const geo=new THREE.TorusGeometry(.17+i*.11,.006,6,40);geo.scale(1,.75,1);geo.rotateX(-Math.PI/2);
+    const rp=geo.attributes.position;
+    for(let k=0;k<rp.count;k++){const x=pondX+rp.getX(k),z=pondZ+rp.getZ(k);rp.setXYZ(k,x,topY(x,z)+.074+rp.getY(k),z);}
+    geo.computeVertexNormals();add(fixed,geo,rippleMat);
+  }
+  // A little rock-fed trickle and a few reeds reward walking close to the
+  // spring. They remain inside its existing unwalkable water footprint.
+  const springStones=new THREE.Group();place(springStones,1.58,2.10,.04,-.4);
+  ball(springStones,mat.rock,0,.11,0,.18,.13,.14);ball(springStones,mat.moss,.10,.055,-.07,.11,.07,.10);
+  const trickle=new THREE.CatmullRomCurve3([new THREE.Vector3(-.08,.19,.03),new THREE.Vector3(-.14,.17,.10),new THREE.Vector3(-.19,.035,.17)]);
+  add(springStones,new THREE.TubeGeometry(trickle,14,.012,6),waterMat);
+  const reeds=new THREE.Group();place(reeds,1.77,2.86,.045,.2);
+  for(let i=0;i<3;i++){
+    const x=(i-1)*.055,h=.24+i*.055;
+    rod(reeds,mat.stem,[x,0,0],[x+.025,h,.018],.005,.0035);
+    ball(reeds,mat.terra,x+.025,h+.035,.018,.012,.047,.012);
+    const leaf=new THREE.CatmullRomCurve3([new THREE.Vector3(x,.015,0),new THREE.Vector3(x-.035,.16,.012),new THREE.Vector3(x-.085,.19,.018)]);
+    add(reeds,new THREE.TubeGeometry(leaf,10,.006,5),mat.leaf);
   }
   for (let i = 0; i < 4; i++) { const p = new THREE.Group(); ball(p, mat.rock, 0, 0.04, 0, .12, .05, .10); place(p, -.40 + i * .15, 2.83 + i * .13, .06); }
   const fall = new THREE.CatmullRomCurve3([new THREE.Vector3(-2.2, topY(-2.2, 5.2) + .06, 5.2), new THREE.Vector3(-2.28, .5, 5.65), new THREE.Vector3(-2.3, -1.1, 5.7)]);
@@ -184,39 +218,48 @@ export function buildRosePlanet(scene) {
   const smokeTex = canvasTex(64, 64, (ctx, w) => { const gr = ctx.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,246,228,.65)'); gr.addColorStop(1, 'rgba(255,246,228,0)'); ctx.fillStyle = gr; ctx.fillRect(0, 0, w, w); });
   const volcanoMat = lam(0x66584a, .025), craterMat = lam(0x302a24, .025), ashMat = lam(0xa18b6c, .025), lava = lam(0xc8682e, .55);
   const volcanoes = [];
-  const volcano = (x, z, s, active) => {
+  const volcano = (x, z, s, active, form = 'spire') => {
     const g = new THREE.Group(); place(g, x, z, -.06, 0, root); g.scale.setScalar(s);
-    const profile = [[.76, 0], [.66, .10], [.53, .23], [.40, .43], [.31, .65], [.255, .79], [.22, .83], [.17, .75], [.12, .63]].map(p => new THREE.Vector2(...p));
+    g.name=`volcano-${form}`;
+    // Each mountain has its own outline: a tall fluted peak, a broad active
+    // shield and a low sleeping bowl. Their base footprints stay unchanged.
+    const profiles = {
+      spire: [[.76,0],[.66,.10],[.53,.23],[.40,.43],[.31,.65],[.255,.79],[.22,.83],[.17,.75],[.12,.63]],
+      shield: [[.76,0],[.72,.075],[.64,.17],[.50,.30],[.34,.47],[.255,.54],[.22,.56],[.17,.48],[.12,.37]],
+      dormant: [[.76,0],[.65,.065],[.51,.15],[.38,.28],[.29,.42],[.255,.49],[.22,.52],[.17,.44],[.12,.32]],
+    };
+    const outline=profiles[form], summit=outline[6][1], heightRatio=summit/.83;
+    const profile=outline.map(p=>new THREE.Vector2(...p));
     const geo = new THREE.LatheGeometry(profile, 40), vp = geo.attributes.position;
     for (let i = 0; i < vp.count; i++) {
       const x2=vp.getX(i),z2=vp.getZ(i),y=vp.getY(i),a=Math.atan2(z2,x2);
       const f=1+.14*Math.sin(a*9+y*2.5)+.045*Math.sin(a*17-y*4);
-      const lip=y>.65?1:0;
-      vp.setXYZ(i,x2*f,y+lip*(.035*Math.sin(a*5)+.018*Math.sin(a*11)),z2*f);
+      const lip=y>summit*.77?1:0;
+      vp.setXYZ(i,x2*f,y+lip*(.035*Math.sin(a*5)+.018*Math.sin(a*11))*heightRatio,z2*f);
     }
     geo.computeVertexNormals();add(g,geo,volcanoMat);
-    const rimProfile=[[.27,.77],[.235,.83],[.19,.78],[.17,.72]].map(p=>new THREE.Vector2(...p));
+    const rimProfile=[[.27,summit-.06*heightRatio],[.235,summit],[.19,summit-.05*heightRatio],[.17,summit-.11*heightRatio]].map(p=>new THREE.Vector2(...p));
     const rimGeo=new THREE.LatheGeometry(rimProfile,40),rp=rimGeo.attributes.position;
-    for(let i=0;i<rp.count;i++){const x2=rp.getX(i),z2=rp.getZ(i),a=Math.atan2(z2,x2),f=1+.08*Math.sin(a*9+2);rp.setXYZ(i,x2*f,rp.getY(i)+.035*Math.sin(a*5)+.018*Math.sin(a*11),z2*f);}
+    for(let i=0;i<rp.count;i++){const x2=rp.getX(i),z2=rp.getZ(i),a=Math.atan2(z2,x2),f=1+.08*Math.sin(a*9+2);rp.setXYZ(i,x2*f,rp.getY(i)+(.035*Math.sin(a*5)+.018*Math.sin(a*11))*heightRatio,z2*f);}
     rimGeo.computeVertexNormals();add(g,rimGeo,ashMat);
-    const disc=add(g,new THREE.CircleGeometry(.13,24),active?lava:craterMat,0,.64,0);disc.rotation.x=-Math.PI/2;
+    const disc=add(g,new THREE.CircleGeometry(.13,24),active?lava:craterMat,0,outline[8][1]+.01,0);disc.rotation.x=-Math.PI/2;
     // Basalt ribs run down the flanks; the crater is visibly concave.
     const ribs=[];
     for(let k=0;k<8;k++){
       const a=k*Math.PI/4+.14,curve=new THREE.CatmullRomCurve3([
-        new THREE.Vector3(Math.cos(a)*.25,.73,Math.sin(a)*.25),
-        new THREE.Vector3(Math.cos(a+.04)*.42,.38,Math.sin(a+.04)*.42),
-        new THREE.Vector3(Math.cos(a+.08)*.65,.10,Math.sin(a+.08)*.65)]);
+        new THREE.Vector3(Math.cos(a)*.25,summit-.10*heightRatio,Math.sin(a)*.25),
+        new THREE.Vector3(Math.cos(a+.04)*.42,outline[3][1]-.025,Math.sin(a+.04)*.42),
+        new THREE.Vector3(Math.cos(a+.08)*.65,outline[1][1],Math.sin(a+.08)*.65)]);
       ribs.push(new THREE.TubeGeometry(curve,8,.018,4));
     }
     add(g,mergeGeometries(ribs,false),craterMat);ribs.forEach(geo=>geo.dispose());
     if (active) {
       const smoke = new THREE.Group(); g.add(smoke);
-      const puffs = Array.from({ length: 4 }, (_, i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0xf0ded2, transparent: true, depthWrite: false })); sp.userData.ph = i / 4; smoke.add(sp); return sp; }); volcanoes.push({ puffs });
+      const puffs = Array.from({ length: 4 }, (_, i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0xf0ded2, transparent: true, depthWrite: false })); sp.userData.ph = i / 4; smoke.add(sp); return sp; }); volcanoes.push({ puffs, smokeHeight:summit-.03 });
     }
     g.traverse(obj => { if (obj.isMesh) occluders.push(obj); });
   };
-  volcano(-1.5, -3.25, 1.05, true); volcano(.1, -3.65, .84, true); volcano(2.75, -2.65, .67, false);
+  volcano(-1.5, -3.25, 1.05, true, 'spire'); volcano(.1, -3.65, .84, true, 'shield'); volcano(2.75, -2.65, .67, false, 'dormant');
 
   // The hero rose stands in a little brass-trimmed stone sanctuary.
   const rose = new THREE.Group(); place(rose, -1.25, -.65, .018, .15, root); rose.scale.setScalar(.48);
@@ -227,30 +270,57 @@ export function buildRosePlanet(scene) {
   add(rose, new THREE.TubeGeometry(stem, 24, .023, 7), mat.stem);
   const leafShape = new THREE.Shape(); leafShape.moveTo(0,0); leafShape.bezierCurveTo(.20,.03,.21,.22,0,.33); leafShape.bezierCurveTo(-.13,.21,-.13,.06,0,0);
   const leafGeo = new THREE.ShapeGeometry(leafShape, 10), leafMat = lam(0x4b874b, .08, { side: THREE.DoubleSide });
-  for (const [y,a] of [[.5,.8],[.77,-1.4],[1.02,2.3]]) { const l = add(rose, leafGeo, leafMat, 0, y, 0); l.rotation.set(.85,a,-.35); }
-  const bloom = new THREE.Group(); bloom.position.y = 1.36; rose.add(bloom);
-  const petalMat = new THREE.MeshPhysicalMaterial({color:0xa91631,roughness:.70,sheen:.30,sheenColor:new THREE.Color(0xce5261),emissive:0x280109,emissiveIntensity:.13,side:THREE.DoubleSide});
+  const leafVeinGeometries=[];
+  for (const [y,a] of [[.5,.8],[.77,-1.4],[1.02,2.3]]) {
+    const l=add(rose,leafGeo,leafMat,0,y,0);l.rotation.set(.85,a,-.35);l.updateMatrix();
+    const vein=new THREE.CatmullRomCurve3([new THREE.Vector3(0,.015,.002),new THREE.Vector3(.016,.14,.004),new THREE.Vector3(0,.305,.002)]);
+    const geo=new THREE.TubeGeometry(vein,14,.003,5);geo.applyMatrix4(l.matrix);leafVeinGeometries.push(geo);
+  }
+  add(rose,mergeGeometries(leafVeinGeometries,false),mat.stem);leafVeinGeometries.forEach(geo=>geo.dispose());
+  const bloom = new THREE.Group(); bloom.name='rose-bloom';bloom.position.y = 1.36;bloom.scale.set(1.22,1,1.22);rose.add(bloom);
+  const petalMat = new THREE.MeshPhysicalMaterial({color:0xa91631,vertexColors:true,roughness:.76,sheen:.28,sheenColor:new THREE.Color(0xce5261),emissive:0x280109,emissiveIntensity:.09,side:THREE.DoubleSide});
   const innerPetalMat=petalMat.clone();innerPetalMat.color.set(0x8c1029);
   // Each petal grows upwards from a narrow base and curls out at its rim.
   // Three overlapping rings form a rose cup, rather than a flattened hemisphere.
   const makePetal=(width,height,opening)=>{
-    const verts=[],uvs=[],indices=[],rows=12,cols=14;
+    const verts=[],uvs=[],colors=[],indices=[],rows=12,cols=14;
     for(let y=0;y<=rows;y++){const v=y/rows;for(let x=0;x<=cols;x++){
       const u=(x/cols-.5)*Math.PI,edge=Math.sin(u);
       const px=edge*width*Math.pow(v,.62);
       const py=height*v-.055*edge*edge*v-.030*Math.pow(v,7);
       const pz=.018+opening*Math.pow(v,1.55)+.065*(1-Math.cos(u))*v;
       verts.push(px,py,pz);uvs.push(x/cols,v);
+      const shade=(.70+.42*THREE.MathUtils.smoothstep(v,.12,1))*(1-.025*Math.cos(u*5+v*9)*Math.sin(v*Math.PI));
+      colors.push(shade,shade*(.94+.06*v),shade*(.96+.04*v));
       if(x<cols&&y<rows){const a=y*(cols+1)+x;indices.push(a,a+1,a+cols+1,a+1,a+cols+2,a+cols+1);}
     }}
-    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));g.setIndex(indices);g.computeVertexNormals();return g;
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();return g;
   };
-  const petals=[];
+  // One animated instance batch per ring keeps the exact overlapping cup while
+  // avoiding a separate draw submission for every small petal.
+  const petalRings=[],petalFrame=new THREE.Object3D();
   for(const [count,width,height,opening,phase,y] of [[7,.16,.29,.19,0,-.055],[6,.125,.34,.115,.37,-.015],[5,.075,.35,.045,.71,0]]){
     const geo=makePetal(width,height,opening);
-    for(let i=0;i<count;i++){const a=i/count*Math.PI*2+phase,p=add(bloom,geo,count===5?innerPetalMat:petalMat,0,y,0);p.rotation.y=a;p.userData={a,tilt:count===7?.15:.07};petals.push(p);}
+    const mesh=new THREE.InstancedMesh(geo,count===5?innerPetalMat:petalMat,count);
+    mesh.name=`rose-petal-ring-${count}`;mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // Contains every open/closed pose, including the ring's vertical offset.
+    mesh.boundingSphere=new THREE.Sphere(new THREE.Vector3(),.60);bloom.add(mesh);
+    petalRings.push({mesh,count,phase,y,tilt:count===7?.15:.07});
   }
-  ball(bloom,innerPetalMat,0,.20,0,.045,.115,.045);
+  const updatePetals=open=>{
+    for(const ring of petalRings){
+      petalFrame.position.set(0,ring.y,0);
+      for(let i=0;i<ring.count;i++){
+        petalFrame.rotation.set(0,i/ring.count*Math.PI*2+ring.phase,0);
+        petalFrame.rotateX(open*ring.tilt);petalFrame.updateMatrix();
+        ring.mesh.setMatrixAt(i,petalFrame.matrix);
+      }
+      ring.mesh.instanceMatrix.needsUpdate=true;
+    }
+  };
+  updatePetals(0);
+  const roseCoreMat=innerPetalMat.clone();roseCoreMat.vertexColors=false;
+  ball(bloom,roseCoreMat,0,.20,0,.045,.115,.045);
   for(let i=0;i<5;i++){const sepal=add(bloom,leafGeo,leafMat,0,-.08,0);sepal.scale.set(.26,.36,.35);sepal.rotation.set(1.9,i*Math.PI*2/5,0);}
   const roseGlow=new THREE.PointLight(0xffb38e,.04*S*S,3*S,2);roseGlow.position.set(0,1.55,1.0);rose.add(roseGlow);
   // A tall enough bell covers the bloom; the reveal lifts it like a tiny lantern.
@@ -274,15 +344,15 @@ export function buildRosePlanet(scene) {
   }
 
   // A chair for the forty-four sunsets, with a little prince and his fox nearby.
-  const chair = new THREE.Group(); place(chair,-3.55,.35,0,-.9);
+  const chair = new THREE.Group(); placeGrounded(chair,-3.55,.35,-.9);
   for (let i=0;i<4;i++) box(chair,mat.wood,.48,.035,.085,0,.42,-.16+i*.105);
   for(const x of [-.2,.2])for(const z of [-.18,.18])rod(chair,mat.darkWood,[x,.03,z],[x,.43,z],.027);
   for(const x of [-.2,.2])rod(chair,mat.darkWood,[x,.4,-.18],[x,.94,-.29],.025);
   for(let i=0;i<3;i++){const b=box(chair,mat.wood,.45,.09,.03,0,.62+i*.12,-.22-i*.025);b.rotation.x=-.18;}
   // Human-scale story characters, independently authored for close-up inspection.
   // The rose is now below the prince's shoulder instead of towering over him.
-  const prince=createPrince();place(prince,-2.1,-.05,.006,.30,root);
-  const fox=createFox();place(fox,-2.35,1.05,.008,-.18,root);
+  const prince=createPrince();placeGrounded(prince,-2.1,-.05,.30,root);
+  const fox=createFox();placeGrounded(fox,-2.35,1.05,-.18,root);
 
   // A real little potting shed, with warm window, scalloped roof and hanging lantern.
   const shed=new THREE.Group();place(shed,2.8,.25,0,-.35);
@@ -298,12 +368,17 @@ export function buildRosePlanet(scene) {
   // Open front, framed glowing window at the back.
   box(shed,mat.darkWood,.56,.47,.06,-.16,.76,-.448);box(shed,mat.amber,.47,.38,.02,-.16,.76,-.408);
   box(shed,mat.edge,.025,.40,.03,-.16,.76,-.389);box(shed,mat.edge,.49,.025,.03,-.16,.76,-.389);
+  for(const x of[-.415,.095])box(shed,mat.edge,.035,.44,.045,x,.76,-.382);
+  box(shed,mat.edge,.57,.035,.060,-.16,.99,-.373);
+  box(shed,mat.wood,.61,.045,.13,-.16,.515,-.345);
+  ball(shed,mat.gold,.035,.75,-.352,.011,.025,.006);
   box(shed,mat.wood,1.14,.055,.31,0,.45,-.28);
   for(const x of [-.45,.45])rod(shed,mat.darkWood,[x,.1,-.25],[x,.45,-.25],.022);
   const lantern=new THREE.Group();lantern.position.set(.56,.85,.48);shed.add(lantern);
   rod(lantern,mat.darkWood,[0,.12,0],[0,.29,0],.012);
   add(lantern,new THREE.CylinderGeometry(.07,.09,.16,8),mat.amber,0,0,0);
   add(lantern,new THREE.ConeGeometry(.11,.08,8),mat.darkWood,0,.13,0);add(lantern,new THREE.CylinderGeometry(.10,.10,.025,8),mat.darkWood,0,-.09,0);
+  for(const a of[0,Math.PI/2,Math.PI,Math.PI*1.5])rod(lantern,mat.darkWood,[Math.cos(a)*.087,-.08,Math.sin(a)*.087],[Math.cos(a)*.069,.08,Math.sin(a)*.069],.004);
   // The can belongs on a little stone outside the doorway. The shed floor and
   // wall lean with the lawn; placing it beside their unrotated bounds buried it.
   const canStone=new THREE.Group();place(canStone,CAN_HOME.x,CAN_HOME.z,.025,CAN_HOME.yaw);
@@ -328,6 +403,18 @@ export function buildRosePlanet(scene) {
   const gripPath=new THREE.CatmullRomCurve3([new THREE.Vector3(-.229,.206,0),new THREE.Vector3(-.240,.173,0),new THREE.Vector3(-.237,.138,0)]);
   add(can,new THREE.TubeGeometry(gripPath,12,.013,10),canInterior);
   for(const y of [.211,.070])ball(can,canBrass,-.109,y,.014,.009,.009,.006);
+  // A curved copper maker's stamp follows the barrel rather than hovering over
+  // it. The little leaf is decoration only, with no extra hit target or label.
+  const stampSurface=(geo,lift,offsetY=0)=>{
+    const p=geo.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i)+offsetY,r=.131+(.122-.131)*(y-.055)/.15;
+      p.setXYZ(i,x,y,Math.sqrt(Math.max(0,r*r-x*x))+lift);
+    }geo.computeVertexNormals();return geo;
+  };
+  add(can,stampSurface(new THREE.CircleGeometry(.027,28),.0012,.132),canBrass);
+  const stampLeaf=new THREE.Shape();stampLeaf.moveTo(-.012,.145);stampLeaf.quadraticCurveTo(.013,.146,.011,.121);stampLeaf.quadraticCurveTo(-.012,.123,-.012,.145);
+  add(can,stampSurface(new THREE.ShapeGeometry(stampLeaf,10),.0023),canInterior);
   // The movable watering can keeps only three material batches.
   can.updateWorldMatrix(true,true);const canInverse=new THREE.Matrix4().copy(can.matrixWorld).invert(),canBatches=new Map();
   can.traverse(o=>{if(!o.isMesh)return;let g=o.geometry.clone();g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(canInverse,o.matrixWorld));if(g.index)g=g.toNonIndexed();const list=canBatches.get(o.material)||[];list.push(g);canBatches.set(o.material,list);});
@@ -411,11 +498,22 @@ export function buildRosePlanet(scene) {
   for(let i=0;i<100;i++){const a=i/100*Math.PI*2,r=rr(5.05,5.65),x=Math.cos(a)*r,z=Math.sin(a)*r;quat.setFromEuler(new THREE.Euler(rnd(),rnd()*6,rnd()));matrix.compose(new THREE.Vector3(x,topY(x,z)-.06,z),quat,new THREE.Vector3(rr(.13,.35),rr(.1,.27),rr(.12,.35)));rocks.setMatrixAt(i,matrix);rocks.setColorAt(i,color.set(i%4?0xbba382:0x6c8146));}root.add(rocks);
   occluders.push(rocks);
 
-  // Smooth, opaque cloud clusters preserve soft silhouettes without alpha sorting.
-  const cloudRing=new THREE.Group();root.add(cloudRing);
-  const cloudMat=lam(0xf8dfcf,.25);const puffs=new THREE.InstancedMesh(new THREE.SphereGeometry(1,20,14),cloudMat,96);
-  const cloudTint=[0xffeee1,0xf3d7c9,0xead6df,0xffe4c9];
-  for(let i=0;i<96;i++){const cluster=Math.floor(i/3),a=cluster/32*Math.PI*2+rr(-.055,.055),r=rr(6.1,7.35),s=rr(.46,.90);matrix.compose(new THREE.Vector3(Math.cos(a)*r,rr(-1.35,-.62),Math.sin(a)*r),quat.identity(),new THREE.Vector3(s*rr(1.2,1.6),s*rr(.65,.84),s));puffs.setMatrixAt(i,matrix);puffs.setColorAt(i,color.set(cloudTint[i%4]));}cloudRing.add(puffs);
+  // Six shallow cloud banks leave air between them. Deeply overlapping soft
+  // lobes form a thin layer, replacing the bright necklace of separate bubbles.
+  // Opaque surfaces keep stable depth ordering in the offline WebGL renderer.
+  const cloudRing=new THREE.Group();cloudRing.name='planet-cloud-banks';root.add(cloudRing);
+  const cloudMat=lam(0xb2b9bc,.018,{roughness:1});
+  const puffs=new THREE.InstancedMesh(new THREE.SphereGeometry(1,20,14),cloudMat,72);puffs.name='thin-cloud-banks';puffs.userData.bankCount=6;
+  const cloudTint=[0xd1d6d5,0xbfcdd1,0xd8d0cb,0xc8d1d6];
+  for(let i=0;i<72;i++){
+    const bank=Math.floor(i/12),t=(i%12)/11,a=(bank+.18)*Math.PI/3,envelope=Math.sin(t*Math.PI),along=(t-.5)*3.3;
+    const r=6.35+Math.sin(bank*2.7)*.12+Math.sin(t*Math.PI*2+bank)*.12;
+    const x=Math.cos(a)*r-Math.sin(a)*along,z=Math.sin(a)*r+Math.cos(a)*along;
+    const y=-1.12+Math.sin(bank*1.8)*.13+envelope*.10+Math.sin(i*2.4)*.035;
+    quat.setFromAxisAngle(new THREE.Vector3(0,1,0),-a-Math.PI/2);
+    matrix.compose(new THREE.Vector3(x,y,z),quat,new THREE.Vector3(.40+envelope*.40,.075+envelope*.12,.24+envelope*.25));
+    puffs.setMatrixAt(i,matrix);puffs.setColorAt(i,color.set(cloudTint[bank%4]));
+  }cloudRing.add(puffs);
 
   const drawLabel=(ctx,w,h)=>{ctx.fillStyle='#e6d2a7';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#a48453';ctx.lineWidth=6;ctx.strokeRect(12,12,w-24,h-24);ctx.textAlign='center';ctx.fillStyle='#5f5037';ctx.font='500 50px Georgia';ctx.fillText('B · 612',w/2,78);ctx.font='28px serif';ctx.fillText(tr('依依的玫瑰星球'),w/2,135);};
   const labelTex=canvasTex(512,192,drawLabel);
@@ -536,9 +634,9 @@ export function buildRosePlanet(scene) {
       state.open+=(state.target-state.open)*Math.min(1,dt*1.8);const o=state.open;
       cloche.position.set(.55*o,1.65*o+.05*Math.sin(t*1.1)*o,-.22*o);cloche.rotation.z=-.12*o;
       glassMat.opacity=.055+o*.015;glassMat.emissiveIntensity=.04+o*.04;
-      for(const p of petals){p.rotation.set(0,p.userData.a,0);p.rotateX(o*p.userData.tilt);}
-      bloom.scale.setScalar(1+o*.09+Math.sin(t*1.4)*.012);roseGlow.intensity=(.04+o*.05)*S*S;
-      for(const vo of volcanoes)for(const sp of vo.puffs){const k=(t*.12+sp.userData.ph)%1;sp.position.set(Math.sin(k*3+t*.3)*k*.19,.8+k*1.25,k*.06);sp.scale.setScalar(.13+k*.4);sp.material.opacity=Math.sin(k*Math.PI)*.45;}
+      updatePetals(o);
+      const bloomBreath=1+o*.09+Math.sin(t*1.4)*.012;bloom.scale.set(1.22*bloomBreath,bloomBreath,1.22*bloomBreath);roseGlow.intensity=(.04+o*.05)*S*S;
+      for(const vo of volcanoes)for(const sp of vo.puffs){const k=(t*.12+sp.userData.ph)%1;sp.position.set(Math.sin(k*3+t*.3)*k*.19,vo.smokeHeight+k*1.25,k*.06);sp.scale.setScalar(.13+k*.4);sp.material.opacity=Math.sin(k*Math.PI)*.45;}
       cloudRing.rotation.y=t*.006;far.rotation.y=t*.035;
       swirl.visible=o>.02;heart.visible=o>.02;heart.material.opacity=o*.7;heart.rotation.y=t*.25;heart.position.y=2.5+Math.sin(t*1.4)*.08;
       if(swirl.visible){state.t+=dt;for(let i=0;i<spark.length;i++){const s=spark[i],a=s.a+state.t*s.speed;matrix.compose(new THREE.Vector3(Math.cos(a)*s.r, s.y+Math.sin(t+i)*.06,Math.sin(a)*s.r),quat.identity(),new THREE.Vector3().setScalar(s.s*o*(.75+.25*Math.sin(t*2+i))));swirl.setMatrixAt(i,matrix);}swirl.instanceMatrix.needsUpdate=true;}

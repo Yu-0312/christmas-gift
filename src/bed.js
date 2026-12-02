@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { rnd, rr, srand, mesh, rbox, makeInteractive, addBoxCollider, knitTexture, canvasTex, noiseSpeckle, state, easeInOut } from './util.js';
-import { M } from './cabin.js';
+import { rnd, rr, srand, mesh, rbox, makeInteractive, addBoxCollider, knitTexture, canvasTex, noiseSpeckle, state, easeInOut, roundedRectPath } from './util.js';
+import { M, fabricRelief } from './cabin.js';
 import { sfxSoft, sfxPop, sfxBell } from './audio.js';
 
 export const BED = { cx: -3.32, cz: -1.85, w: 1.5, len: 2.2, top: 0.6 };
@@ -19,6 +19,9 @@ function sewnPillow(parent, width, height, depth, material, position, rotation) 
     const edge = Math.exp(-Math.abs(y)*12);
     const gathers = Math.sin(angle*12 + .6) * .0035 * edge * (1-Math.exp(-Math.abs(y)*38));
     p.setXYZ(i, x, signed(y,.82)*height*.5 + gathers, z);
+    // Planar textile coordinates avoid the sphere's pinched rings on the
+    // broad stuffed faces; the sewn edge hides the side projection.
+    geometry.attributes.uv.setXY(i, x / width + .5, z / depth + .5);
   }
   geometry.computeVertexNormals();
   mesh(geometry, material, 0, 0, 0, group);
@@ -35,18 +38,30 @@ export function buildBed(room, fx) {
   const { w, len, top } = BED;
   // platform
   mesh(rbox(w + 0.08, 0.36, len + 0.08, 0.04), M.walnut, 0, 0.2, 0, g);
+  mesh(rbox(w - .12, .04, len - .12, .012), M.copperDark, 0, .02, 0, g).name = 'bed-grounded-plinth';
   mesh(rbox(w + 0.1, 0.04, len + 0.1, 0.015), M.copperDark, 0, 0.39, 0, g);
   mesh(new THREE.BoxGeometry(0.012, 0.012, len - 0.1), M.amberSoft, w / 2 + 0.05, 0.06, 0, g, { cast: false });
   // mattress
   mesh(rbox(w, 0.2, len, 0.07, 3), new THREE.MeshStandardMaterial({ color: 0xe9dcc6, roughness: 0.95 }), 0, 0.5, 0, g);
+  const mattressBinding = new THREE.MeshStandardMaterial({ color: 0xd8c6aa, roughness: 1 });
+  for (const y of [.445, .555]) {
+    const path = roundedRectPath(w - .01, len - .01, .065).getPoints(64).map(p => new THREE.Vector3(p.x, y, p.y));
+    if (path[0].distanceToSquared(path[path.length - 1]) < 1e-12) path.pop();
+    const trim = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path, true), 96, .0025, 5, true), mattressBinding, 0, 0, 0, g, { cast: false });
+    trim.name = 'bed-mattress-binding';
+  }
   // headboard (window side, -z)
   mesh(rbox(w + 0.14, 1.1, 0.1, 0.04), M.copperDark, 0, 0.75, -len / 2 - 0.08, g);
-  for (let i = 0; i < 3; i++) mesh(rbox(w / 3 - 0.06, 0.55, 0.08, 0.05, 3), new THREE.MeshStandardMaterial({ map: knitTexture('#cdb08a'), roughness: 1 }), -w / 3 + i * w / 3, 0.92, -len / 2 - 0.02, g);
+  const headboardLinen = new THREE.MeshPhysicalMaterial({ color: 0xcdb08a, bumpMap: fabricRelief(3,3), bumpScale: .0005, roughness: .98, sheen: .25, sheenRoughness: 1, specularIntensity: .1 });
+  for (let i = 0; i < 3; i++) {
+    const pad = sewnPillow(g, w / 3 - .055, .105, .56, headboardLinen, [-w / 3 + i * w / 3, .92, -len / 2 - .012], [Math.PI / 2, 0, 0]);
+    pad.name = 'bed-soft-headboard';
+  }
   // pillows
-  const pillowMat = new THREE.MeshPhysicalMaterial({ color: 0xf3e3c8, roughness: .97, sheen: .45, sheenRoughness: 1, specularIntensity: .12 });
+  const pillowMat = new THREE.MeshPhysicalMaterial({ color: 0xf3e3c8, bumpMap: fabricRelief(3,3), bumpScale: .0004, roughness: .97, sheen: .45, sheenRoughness: 1, specularIntensity: .12 });
   sewnPillow(g,.63,.19,.44,pillowMat,[-.33,top+.115,-len/2+.30],[.23,.05,.025]);
   sewnPillow(g,.62,.18,.43,pillowMat,[.34,top+.11,-len/2+.30],[.21,-.06,-.025]);
-  sewnPillow(g,.41,.145,.30,new THREE.MeshPhysicalMaterial({map:knitTexture('#8e2a24','#efe0c4'),roughness:1,sheen:.35,specularIntensity:.1}),[.05,top+.225,-len/2+.48],[.48,.1,.05]);
+  sewnPillow(g,.41,.145,.30,new THREE.MeshPhysicalMaterial({map:knitTexture('#8e2a24','#efe0c4'),bumpMap:fabricRelief(2,2),bumpScale:.0005,roughness:1,sheen:.35,specularIntensity:.1}),[.05,top+.225,-len/2+.48],[.48,.1,.05]);
 
   // postcard hidden under the duvet near the foot
   const cardTex = canvasTex(512, 340, (c, W, H) => {
@@ -89,7 +104,7 @@ export function buildBed(room, fx) {
     noiseSpeckle(c, W, H, 3000, 0.06);
   });
   duvetTex.wrapS = duvetTex.wrapT = THREE.RepeatWrapping; duvetTex.repeat.set(2, 2);
-  const duvetMat = new THREE.MeshPhysicalMaterial({ map: duvetTex, roughness: .96, sheen: .40, sheenRoughness: 1, specularIntensity: .12, side: THREE.DoubleSide });
+  const duvetMat = new THREE.MeshPhysicalMaterial({ map: duvetTex, bumpMap: fabricRelief(6,6), bumpScale: .00045, roughness: .96, sheen: .40, sheenRoughness: 1, specularIntensity: .12, side: THREE.DoubleSide });
   const duvet = new THREE.Mesh(geo, duvetMat);
   duvet.castShadow = true; duvet.receiveShadow = true;
   duvet.position.set(0, 0, s0);
