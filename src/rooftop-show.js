@@ -39,8 +39,11 @@ export function createRooftopShowClock(show, now = () => performance.now()) {
  * fireworks: enter({elapsed}), setTime(elapsed) (preferred) or update(dt),
  * exit({immediate:true}). Exit must clear particles without needing more updates.
  * finale: show(), hide(). The caller owns and disposes these presentation objects.
+ * soundtrack (optional): sync({id,elapsed,eligible,playing}), stop(). The phase
+ * continues past the fireworks' end so a longer song can accompany the letter.
+ * playing describes fireworks, not a request to stop an already-started song.
  */
-export function createRooftopShow({ fireworks, finale, onFinish } = {}) {
+export function createRooftopShow({ fireworks, finale, onFinish, soundtrack } = {}) {
   if (typeof fireworks?.enter !== 'function' || typeof fireworks?.exit !== 'function' ||
       (typeof fireworks.setTime !== 'function' && typeof fireworks.update !== 'function')) {
     throw new TypeError('Rooftop show needs fireworks.enter, setTime/update, and exit.');
@@ -48,11 +51,14 @@ export function createRooftopShow({ fireworks, finale, onFinish } = {}) {
   if (typeof finale?.show !== 'function' || typeof finale?.hide !== 'function') {
     throw new TypeError('Rooftop show needs finale.show and hide.');
   }
+  if (soundtrack != null && (typeof soundtrack.sync !== 'function' || typeof soundtrack.stop !== 'function')) {
+    throw new TypeError('Rooftop soundtrack needs sync and stop.');
+  }
 
   let event = null, watching = false, visible = false, disposed = false;
   let armedId = null, renderedId = null, renderedTime = 0, greetingVisible = false;
   let delivered = false, localSequence = 0, lastServerNow = -Infinity, latestSharedStart = -Infinity;
-  fireworks.exit({ immediate: true }); finale.hide();
+  fireworks.exit({ immediate: true }); finale.hide(); soundtrack?.stop();
 
   function hideFireworks() {
     if (renderedId === null) return;
@@ -63,6 +69,7 @@ export function createRooftopShow({ fireworks, finale, onFinish } = {}) {
     greetingVisible = false; finale.hide();
   }
   function clearEvent() {
+    soundtrack?.stop();
     hideFireworks(); hideGreeting(); event = null; armedId = null; delivered = false;
   }
   function render() {
@@ -81,6 +88,8 @@ export function createRooftopShow({ fireworks, finale, onFinish } = {}) {
       if (watching) armedId = event.id;
     } else hideFireworks();
 
+    soundtrack?.sync({ id: event.id, elapsed: event.elapsed,
+      eligible: visible && watching && armedId === event.id, playing: ongoing });
     if (!visible) hideGreeting();
     if (visible && watching && armedId === event.id && event.elapsed >= ROOFTOP_SHOW_DURATION && !delivered) {
       // Commit before invoking callbacks, so reentrant sync/update cannot finish twice.
@@ -97,12 +106,14 @@ export function createRooftopShow({ fireworks, finale, onFinish } = {}) {
       return Object.freeze({
         id: event?.id ?? null, mode: event?.mode ?? null, watching, visible,
         elapsed: event ? Math.min(ROOFTOP_SHOW_DURATION, Math.max(0, event.elapsed)) : 0,
+        timelineElapsed: event?.elapsed ?? 0,
         duration: ROOFTOP_SHOW_DURATION, finished: !!event && event.elapsed >= ROOFTOP_SHOW_DURATION,
         armed: !!event && armedId === event.id, greetingVisible, disposed,
       });
     },
     setVisible(value) {
       if (disposed) return false;
+      if (visible && !value) soundtrack?.stop();
       visible = !!value;
       if (!visible) { hideFireworks(); hideGreeting(); }
       else render();
@@ -114,6 +125,7 @@ export function createRooftopShow({ fireworks, finale, onFinish } = {}) {
     },
     unwatch() {
       if (disposed) return false;
+      soundtrack?.stop();
       watching = false; armedId = null; hideGreeting(); return true;
     },
     startLocal() {
@@ -145,7 +157,7 @@ export function createRooftopShow({ fireworks, finale, onFinish } = {}) {
       const elapsed = event.elapsed + dt;
       // Addition such as 20 + 23.999 + .001 can land one ULP below 44.
       // Absorb arithmetic round-off only, not a visible fraction of a second.
-      event.elapsed = elapsed >= ROOFTOP_SHOW_DURATION - Number.EPSILON * ROOFTOP_SHOW_DURATION * 16
+      event.elapsed = Math.abs(elapsed - ROOFTOP_SHOW_DURATION) <= Number.EPSILON * ROOFTOP_SHOW_DURATION * 16
         ? ROOFTOP_SHOW_DURATION : elapsed;
       render();
     },

@@ -4,8 +4,11 @@ import { createFinaleMusic } from '../src/finale-music.js';
 import { createRooftopShow } from '../src/rooftop-show.js';
 
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
-const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
 const response = () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+const songDuration = 52 + 1 / 3;
+const songClip = { url: '/test-fixture-only.mp3', start: 190, duration: songDuration, volume: .85 };
+const closeTo = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} should equal ${expected}`);
 
 class Page extends EventTarget {
   hidden = false;
@@ -48,6 +51,7 @@ function fixture(t, options = {}) {
   };
   const clip = Object.hasOwn(options, 'clip') ? options.clip : { url: '/test-fixture-only.mp3', start: 12, duration: 18, volume: .65 };
   const music = createFinaleMusic({ clip, page,
+    now: options.now ?? (() => 0), acquireFocus: options.acquireFocus,
     getContext: () => options.getContext ? options.getContext(context) : context,
     getOutput: () => options.noOutput ? null : master,
     fetcher: url => { fetchCount++; assert.equal(url, clip.url); return options.fetcher ? options.fetcher(url) : Promise.resolve(response()); },
@@ -59,67 +63,78 @@ function fixture(t, options = {}) {
 }
 
 function withShow(f) {
-  const plays = [], visual = { greeting: false };
+  const finishes = [], visual = { greeting: false };
   const show = createRooftopShow({
     fireworks: { enter() {}, setTime() {}, exit() {} },
+    soundtrack: f.music,
     finale: {
       show() { visual.greeting = true; f.events.push(['greeting-show']); },
-      hide() { visual.greeting = false; f.music.stop({ immediate: true }); f.events.push(['greeting-hide']); },
+      hide() { visual.greeting = false; f.events.push(['greeting-hide']); },
     },
-    onFinish({ id }) { assert.equal(visual.greeting, true); f.events.push(['finish', id]); plays.push(f.music.play(id)); },
+    onFinish({ id }) { assert.equal(visual.greeting, true); f.events.push(['finish', id]); finishes.push(id); },
   });
-  return { show, plays, visual };
+  return { show, finishes, visual };
 }
 const shared = (id = 'room:event-1', startAt = 1_000_000) => ({ id, startAt, duration: 44 });
 
-test('real rooftop callbacks show the greeting at 44 seconds before playing once, and replay waits for a new ending', async t => {
-  const f = fixture(t), { show, plays } = withShow(f); await f.music.preload();
+test('the real show starts its song immediately, reveals the greeting at 44 seconds and keeps the remaining tail', async t => {
+  const f = fixture(t, { clip: songClip, bufferDuration: 300 }), { show, finishes, visual } = withShow(f); await f.music.preload();
   show.setVisible(true); const id = show.startLocal();
-  show.update(43.999); await flush(); assert.equal(plays.length, 0); assert.equal(f.sources.length, 0);
-  show.update(.001); assert.equal(await plays[0], true);
-  assert.deepEqual(f.events.filter(([kind]) => ['greeting-show', 'finish', 'audio-start'].includes(kind)).map(([kind]) => kind), ['greeting-show', 'finish', 'audio-start']);
-  show.update(100); show.watch(); show.setVisible(true); assert.equal(plays.length, 1);
+  await flush(); assert.deepEqual(f.sources[0].starts, [[100, 190, songDuration]]);
+  show.update(43.999); await flush(); assert.equal(finishes.length, 0); assert.equal(visual.greeting, false);
+  show.update(.001); assert.equal(finishes.length, 1); assert.equal(visual.greeting, true);
+  assert.deepEqual(f.events.filter(([kind]) => ['greeting-show', 'finish', 'audio-start'].includes(kind)).map(([kind]) => kind), ['audio-start', 'greeting-show', 'finish']);
+  assert.deepEqual(f.sources[0].stops, [], '44 seconds does not truncate the song');
+  show.update(songDuration - 44); assert.equal(f.sources.length, 1);
+  closeTo(show.state.timelineElapsed, songDuration);
+  f.sources[0].onended(); assert.equal(f.music.state.playing, false);
+  show.update(100); show.watch(); show.setVisible(true); await flush(); assert.equal(finishes.length, 1);
   assert.equal(await f.music.play(id), false); assert.equal(f.sources.length, 1);
-  const first = f.sources[0], next = show.startLocal(); assert.notEqual(next, id);
-  assert.deepEqual(first.stops, [100]); assert.equal(f.music.state.playing, false);
-  show.update(43.999); assert.equal(plays.length, 1);
-  show.update(.001); assert.equal(await plays[1], true); assert.equal(f.sources.length, 2);
+  const next = show.startLocal(); assert.notEqual(next, id); await flush();
+  assert.equal(f.sources.length, 2); assert.deepEqual(f.sources[1].starts, [[100, 190, songDuration]]);
+  show.update(43.999); assert.equal(finishes.length, 1);
+  show.update(.001); assert.equal(finishes.length, 2);
 });
 
 test('standing and already-ended late joins cannot play; a seated in-progress arrival can finish once', async t => {
   for (const mode of ['standing', 'late-watch-first', 'late-watch-after', 'in-progress']) {
-    const f = fixture(t), { show, plays } = withShow(f); await f.music.preload(); show.setVisible(true);
+    const f = fixture(t, { clip: songClip, bufferDuration: 300 }), { show, finishes } = withShow(f); await f.music.preload(); show.setVisible(true);
     if (mode === 'late-watch-first' || mode === 'in-progress') show.watch();
     show.sync(shared(), mode.startsWith('late') ? 1_044_000 : 1_030_000);
     if (mode === 'late-watch-after') show.watch();
-    if (mode === 'in-progress') { show.update(13.999); assert.equal(plays.length, 0); show.update(.001); }
+    await flush();
+    if (mode === 'in-progress') {
+      assert.equal(f.sources.length, 1); assert.equal(f.sources[0].starts[0][1], 220); closeTo(f.sources[0].starts[0][2], songDuration - 30);
+      show.update(13.999); assert.equal(finishes.length, 0); show.update(.001);
+    }
     else show.update(100);
-    if (mode === 'in-progress') { assert.equal(await plays[0], true); show.sync(shared(), 1_050_000); assert.equal(plays.length, 1); }
-    else { assert.equal(plays.length, 0); assert.equal(f.sources.length, 0); }
+    if (mode === 'in-progress') { assert.equal(finishes.length, 1); show.sync(shared(), 1_050_000); assert.equal(finishes.length, 1); assert.equal(f.sources.length, 1); }
+    else { assert.equal(finishes.length, 0); assert.equal(f.sources.length, 0); }
     show.exit();
   }
 });
 
-test('leaving before completion prevents music, and finale hide immediately stops an already-playing clip', async t => {
-  const f = fixture(t), { show, plays } = withShow(f); await f.music.preload();
-  show.setVisible(true); show.startLocal(); show.update(43); show.unwatch(); show.update(1);
-  assert.equal(plays.length, 0); assert.equal(f.sources.length, 0);
-  show.startLocal(); show.update(44); assert.equal(await plays[0], true);
+test('leaving stops the song before or after the greeting and sitting after an old ending cannot restart it', async t => {
+  const f = fixture(t, { clip: songClip, bufferDuration: 300 }), { show, finishes } = withShow(f); await f.music.preload();
+  show.setVisible(true); show.startLocal(); await flush(); show.update(43); show.unwatch(); show.update(1);
+  assert.equal(finishes.length, 0); assert.deepEqual(f.sources[0].stops, [100.3]);
+  show.watch(); await flush(); assert.equal(f.sources.length, 1);
+  show.startLocal(); await flush(); show.update(44); assert.equal(finishes.length, 1);
   f.context.currentTime = 104; show.unwatch();
-  assert.deepEqual(f.sources[0].stops, [104]); assert.equal(f.sources[0].disconnects, 1); assert.equal(f.gains[0].disconnects, 1);
+  assert.deepEqual(f.sources[1].stops, [104.3]);
   assert.equal(f.music.state.playing, false);
-  show.watch(); show.update(100); assert.equal(plays.length, 1, 'sitting again after an old ending cannot restart music');
+  show.watch(); show.update(100); await flush(); assert.equal(f.sources.length, 2, 'sitting again after an old ending cannot restart music');
 });
 
 test('leaving a room during loading cancels its audio, while a new event can reuse the eventual buffer', async t => {
-  const loading = deferred(), f = fixture(t, { fetcher: () => loading.promise }), { show, plays } = withShow(f);
+  const loading = deferred(), f = fixture(t, { clip: songClip, bufferDuration: 300, fetcher: () => loading.promise }), { show } = withShow(f);
   show.setVisible(true); show.watch(); show.sync(shared(), 1_043_000); show.update(1); await flush();
   assert.equal(f.fetchCount, 1); show.exit();
   show.setVisible(true); show.watch(); show.sync(shared('new-room:event-1', 900_000), 943_000); show.update(1);
-  assert.equal(plays.length, 2); loading.resolve(response());
-  assert.equal(await plays[0], false); assert.equal(await plays[1], true);
+  loading.resolve(response()); await flush();
   assert.equal(f.fetchCount, 1); assert.equal(f.decodeCount, 1); assert.equal(f.sources.length, 1);
   assert.equal(f.music.state.playedId, 'new-room:event-1');
+  assert.equal(f.sources[0].starts[0][1], 234); closeTo(f.sources[0].starts[0][2], songDuration - 44);
 });
 
 test('shared master mute changes audibility without stopping, seeking, or restarting the clip timeline', async t => {
@@ -137,15 +152,15 @@ test('shared master mute changes audibility without stopping, seeking, or restar
   f.master.gain.value = .62; assert.equal(f.sources.length, 1, 'unmuting a finished clip does not allocate a new source');
 });
 
-test('hidden-page endings are silent and visibilitychange stops playback without replaying on return', async t => {
-  const f = fixture(t), { show, plays } = withShow(f); await f.music.preload();
-  show.setVisible(true); show.startLocal(); show.update(43); f.page.setHidden(true); show.update(1);
-  assert.equal(await plays[0], false); assert.equal(f.sources.length, 0);
-  f.page.setHidden(false); show.update(1); assert.equal(f.sources.length, 0);
-  show.startLocal(); show.update(44); assert.equal(await plays[1], true);
+test('visibilitychange stops playback and returning after an ended show does not resume its tail', async t => {
+  const f = fixture(t, { clip: songClip, bufferDuration: 300 }), { show } = withShow(f); await f.music.preload();
+  show.setVisible(true); show.startLocal(); await flush(); show.update(43); f.page.setHidden(true); show.update(1);
+  assert.deepEqual(f.sources[0].stops, [100]); assert.equal(f.music.state.playing, false);
+  f.page.setHidden(false); show.update(1); await flush(); assert.equal(f.sources.length, 1);
+  show.startLocal(); await flush(); assert.equal(f.sources.length, 2);
   f.context.currentTime = 103; f.page.setHidden(true);
-  assert.deepEqual(f.sources[0].stops, [103]); assert.equal(f.music.state.playing, false);
-  f.page.setHidden(false); assert.equal(f.sources.length, 1);
+  assert.deepEqual(f.sources[1].stops, [103]); assert.equal(f.music.state.playing, false);
+  f.page.setHidden(false); assert.equal(f.sources.length, 2);
 });
 
 test('loading is shared and transient synchronous failures never poison the preload cache', async t => {
@@ -267,4 +282,99 @@ test('fallback gain cancellation and repeated disposal release owned nodes and p
   const loading = deferred(), late = fixture(t, { fetcher: () => loading.promise });
   const pending = late.music.preload(); await flush(); late.music.dispose(); loading.resolve(response());
   assert.equal(await pending, null); assert.equal(late.music.state.loaded, false); assert.equal(late.sources.length, 0);
+});
+
+test('late playback adds all decode and context-resume delay to the requested show offset', async t => {
+  let now = 1_000;
+  const loading = deferred(), resume = deferred();
+  const f = fixture(t, { clip: songClip, bufferDuration: 300, now: () => now,
+    fetcher: () => loading.promise, contextState: 'suspended', resume: () => resume.promise });
+  const pending = f.music.play('late-arrival', { elapsed: 10 }); await flush();
+  now = 4_000; loading.resolve(response()); await flush(); assert.equal(f.resumeCount, 1);
+  now = 6_000; resume.resolve(); assert.equal(await pending, true);
+  assert.equal(f.sources[0].starts[0][1], 205); closeTo(f.sources[0].starts[0][2], songDuration - 15);
+
+  let phase = 12;
+  const secondLoad = deferred(), explicit = fixture(t, { clip: songClip, bufferDuration: 300, now: () => now, fetcher: () => secondLoad.promise });
+  const second = explicit.music.play('corrected-phase', { elapsed: 1, getElapsed: () => phase });
+  await flush(); phase = 31; now = 10_000; secondLoad.resolve(response());
+  assert.equal(await second, true); assert.equal(explicit.sources[0].starts[0][1], 221);
+  closeTo(explicit.sources[0].starts[0][2], songDuration - 31);
+});
+
+test('pending synchronized playback consumes the latest phase without duplicate fetches or sources', async t => {
+  let now = 0;
+  const loading = deferred(), resume = deferred();
+  const f = fixture(t, { clip: songClip, bufferDuration: 300, now: () => now,
+    fetcher: () => loading.promise, contextState: 'suspended', resume: () => resume.promise });
+  const sync = elapsed => f.music.sync({ id: 'shared', elapsed, eligible: true, playing: elapsed < 44 });
+  assert.equal(sync(10), true); await flush();
+  now = 2_000; sync(14); sync(14); loading.resolve(response()); await flush();
+  assert.equal(f.resumeCount, 1); assert.equal(f.sources.length, 0);
+  now = 5_000; sync(20); now = 6_000; resume.resolve(); await flush();
+  assert.equal(f.fetchCount, 1); assert.equal(f.decodeCount, 1); assert.equal(f.sources.length, 1);
+  assert.equal(f.sources[0].starts[0][1], 211); closeTo(f.sources[0].starts[0][2], songDuration - 21);
+  sync(21); sync(44); sync(50); await flush();
+  assert.equal(f.sources.length, 1); assert.deepEqual(f.sources[0].stops, []);
+});
+
+test('a seated pending load may join the song tail, but a load past the clip end never starts', async t => {
+  for (const phase of [45, songDuration, songDuration + 1]) {
+    const loading = deferred(), f = fixture(t, { clip: songClip, bufferDuration: 300, fetcher: () => loading.promise });
+    const { show, finishes } = withShow(f); show.setVisible(true); show.startLocal(); await flush();
+    show.update(phase); assert.equal(finishes.length, 1);
+    loading.resolve(response()); await flush();
+    if (phase < songDuration) {
+      assert.equal(f.sources.length, 1); assert.equal(f.sources[0].starts[0][1], 235);
+      closeTo(f.sources[0].starts[0][2], songDuration - phase);
+    } else { assert.equal(f.sources.length, 0); assert.equal(f.music.state.playing, false); }
+  }
+  for (const elapsed of [-1, NaN, Infinity]) {
+    const f = fixture(t, { clip: songClip, bufferDuration: 300 });
+    assert.equal(await f.music.play('invalid-phase', { elapsed }), false); assert.equal(f.sources.length, 0);
+  }
+});
+
+test('standing and resitting during the same show resumes the current offset; duplicate frames never restart', async t => {
+  const f = fixture(t, { clip: songClip, bufferDuration: 300 }), { show } = withShow(f);
+  show.setVisible(true); const id = show.startLocal(); await flush();
+  const first = f.sources[0], lateEnd = first.onended;
+  show.update(10); show.unwatch(); show.update(5); show.watch(); await flush();
+  assert.equal(show.state.id, id); assert.equal(f.sources.length, 2);
+  assert.equal(f.sources[1].starts[0][1], 205); closeTo(f.sources[1].starts[0][2], songDuration - 15);
+  lateEnd(); assert.equal(f.music.state.playing, true);
+  for (let i = 0; i < 30; i++) show.update(.2);
+  await flush(); assert.equal(f.sources.length, 2);
+  f.sources[1].onended(); show.update(.1); await flush();
+  assert.equal(f.sources.length, 2, 'a naturally ended clip cannot restart from repeated eligible snapshots');
+});
+
+test('every show exit cancels a pending song even when the greeting has never appeared', async t => {
+  for (const action of ['unwatch', 'hidden', 'null-snapshot', 'exit', 'dispose', 'page-hidden']) {
+    const loading = deferred(), f = fixture(t, { clip: songClip, bufferDuration: 300, fetcher: () => loading.promise });
+    const { show, visual } = withShow(f); show.setVisible(true); show.startLocal(); await flush();
+    assert.equal(visual.greeting, false); assert.equal(f.fetchCount, 1);
+    if (action === 'hidden') show.setVisible(false);
+    else if (action === 'null-snapshot') show.sync(null, 1_000_000);
+    else if (action === 'page-hidden') f.page.setHidden(true);
+    else show[action]();
+    loading.resolve(response()); await flush();
+    assert.equal(f.sources.length, 0, action); assert.equal(f.music.state.playing, false);
+  }
+});
+
+test('audio focus is owned once per source and released once after end, interruption or failed start', async t => {
+  let acquired = 0; const released = [];
+  const f = fixture(t, { acquireFocus: () => { const id = ++acquired; return () => released.push(id); } });
+  assert.equal(await f.music.play('first'), true); assert.equal(acquired, 1);
+  const firstEnd = f.sources[0].onended; firstEnd(); firstEnd(); assert.deepEqual(released, [1]);
+  assert.equal(await f.music.play('second'), true); const staleEnd = f.sources[1].onended;
+  f.music.stop({ immediate: true }); staleEnd(); assert.deepEqual(released, [1, 2]);
+  assert.equal(await f.music.play('third'), true); const thirdEnd = f.sources[2].onended;
+  assert.equal(await f.music.play('fourth'), true); thirdEnd(); thirdEnd();
+  assert.deepEqual(released, [1, 2, 3]); assert.equal(f.music.state.playing, true);
+  f.music.dispose(); assert.deepEqual(released, [1, 2, 3, 4]);
+  let failedRelease = 0;
+  const failure = fixture(t, { startError: true, acquireFocus: () => () => failedRelease++ });
+  assert.equal(await failure.music.play('cannot-start'), false); assert.equal(failedRelease, 1);
 });

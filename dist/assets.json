@@ -1,6 +1,11 @@
 {
   "_readme": "目前玩偶為本機程序建模，尚未使用外部 AI GLB。models 可用禮盒索引0–5指定自包含GLB，例如 {\"3\":{\"url\":\"models/owl.glb\",\"height\":0.5,\"yaw\":0}}。所有模型會嵌入離線HTML；發布前需通過 npm run check:models。工作室與遊戲共用模型。",
   "splat": null,
-  "finaleMusic": null,
+  "finaleMusic": {
+    "url": "audio/christmas-finale.mp3",
+    "start": 0,
+    "duration": 52.333333333333336,
+    "volume": 0.85
+  },
   "models": {}
 }

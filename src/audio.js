@@ -1,5 +1,7 @@
 // Web Audio effects and shared output for an optional supplied finale clip.
-let ctx = null, master = null, verb = null, verbGain = null, ambient = null;
+let ctx = null, master = null, effects = null, verb = null, verbGain = null, ambient = null;
+let finaleFocusCount = 0, effectsTarget = 1;
+const FINALE_EFFECTS_GAIN = .25;
 export const audio = { muted: false };
 
 function ensure() {
@@ -12,6 +14,10 @@ function ensure() {
   limiter.threshold.value = -16; limiter.knee.value = 12; limiter.ratio.value = 12; limiter.attack.value = 0.003; limiter.release.value = 0.25;
   const tame = ctx.createBiquadFilter(); tame.type = 'lowpass'; tame.frequency.value = 9000; // no harsh fizz above 9 kHz
   master.connect(tame); tame.connect(limiter); limiter.connect(ctx.destination);
+  // Original ambience, instruments and their reverb share one duckable bus.
+  // A supplied song connects directly to master and keeps its own level.
+  effects = ctx.createGain(); effectsTarget = finaleFocusCount ? FINALE_EFFECTS_GAIN : 1;
+  effects.gain.value = effectsTarget; effects.connect(master);
   // generated impulse reverb
   verb = ctx.createConvolver();
   const len = ctx.sampleRate * 2.2, ir = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -21,7 +27,7 @@ function ensure() {
   }
   verb.buffer = ir;
   verbGain = ctx.createGain(); verbGain.gain.value = 0.32;
-  verb.connect(verbGain); verbGain.connect(master);
+  verb.connect(verbGain); verbGain.connect(effects);
   startAmbient();
   return ctx;
 }
@@ -29,9 +35,31 @@ export function unlockAudio() { ensure(); }
 export function setMuted(m) { audio.muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : 0.62, ctx.currentTime, 0.05); }
 export function getAudioContext() { return ensure(); }
 export function getMasterNode() { ensure(); return master; }
+export function getFinaleMusicOutput() { ensure(); return master; }
+
+function updateFinaleAudioFocus() {
+  const target = finaleFocusCount ? FINALE_EFFECTS_GAIN : 1;
+  if (!effects || target === effectsTarget) return;
+  effectsTarget = target;
+  const gain = effects.gain, now = ctx.currentTime;
+  if (typeof gain.cancelAndHoldAtTime === 'function') gain.cancelAndHoldAtTime(now);
+  else { gain.cancelScheduledValues(now); gain.setValueAtTime(gain.value, now); }
+  gain.setTargetAtTime(target, now, finaleFocusCount ? .08 : .35);
+}
+
+// Acquiring/releasing focus never resumes audio or changes the global mute.
+// Multiple overlapping sources retain focus until the last owner releases it.
+export function acquireFinaleAudioFocus() {
+  finaleFocusCount++; updateFinaleAudioFocus();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true; finaleFocusCount--; updateFinaleAudioFocus();
+  };
+}
 
 function out(node, wet = 0.25) {
-  node.connect(master);
+  node.connect(effects);
   if (wet > 0) { const s = ctx.createGain(); s.gain.value = wet; node.connect(s); s.connect(verb); }
 }
 
@@ -56,7 +84,7 @@ function startAmbient() {
   const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380;
   const ng = ctx.createGain(); ng.gain.value = 0.05;
   n.connect(f); f.connect(ng); ng.connect(g);
-  g.connect(master);
+  g.connect(effects);
   o1.start(); o2.start(); n.start();
   g.gain.setTargetAtTime(0.5, ctx.currentTime, 2.5);
   ambient = g;
@@ -208,7 +236,7 @@ export function musicBox(on) {
   if (musicGain) { const mg = musicGain; mg.gain.setTargetAtTime(0, ctx.currentTime, 0.2); setTimeout(() => mg.disconnect(), 1500); musicGain = null; }
   if (!on) return;
   musicGain = ctx.createGain(); musicGain.gain.value = 1;
-  musicGain.connect(master); const s = ctx.createGain(); s.gain.value = 0.5; musicGain.connect(s); s.connect(verb);
+  musicGain.connect(effects); const s = ctx.createGain(); s.gain.value = 0.5; musicGain.connect(s); s.connect(verb);
   const beat = 0.26;
   const play = () => {
     let t = ctx.currentTime + 0.05;
