@@ -509,18 +509,23 @@ function buildDesk(room, B, fx) {
     (g) => { // candy canes
       for (let i = 0; i < 3; i++) { const c = candyCane(0.16); c.position.set(-0.08 + i * 0.07, 0.02, rr(-0.05, 0.05)); c.rotation.set(Math.PI / 2, 0, rr(-0.4, 0.4)); g.add(c); }
     },
-    (g) => { // hidden mini gift
+    (g, drawer) => { // hidden mini gift
       const box = new THREE.Group();
       mesh(rbox(0.12, 0.1, 0.12, 0.01), new THREE.MeshStandardMaterial({ color: 0xc89b3c, metalness: 0.7, roughness: 0.3 }), 0, 0.05, 0, box);
       mesh(new THREE.BoxGeometry(0.125, 0.104, 0.025), new THREE.MeshStandardMaterial({ color: 0x7a1c1c }), 0, 0.05, 0, box);
       mesh(new THREE.BoxGeometry(0.025, 0.104, 0.125), new THREE.MeshStandardMaterial({ color: 0x7a1c1c }), 0, 0.05, 0, box);
       g.add(box);
+      // The cabin picker raycasts interactive objects, not the solid desktop.
+      // Reveal this small box only once its tray has cleared the cabinet front.
+      const updateVisibility = () => { box.visible = drawer.open >= 0.40 && !box.userData.used; };
+      drawer.updateContents = updateVisibility;
+      updateVisibility();
       makeInteractive(box, '点击 · 打开迷你礼盒', () => {
-        if (box.userData.used) return;
+        if (drawer.open < 0.40 || !box.visible || box.userData.used) return;
         const p = new THREE.Vector3(); box.getWorldPosition(p);
         fx.stardust(p, 0xffd27a, 220); sfxPop(1.3); box.userData.used = true;
-        box.scale.setScalar(0.001);
-        setTimeout(() => { box.scale.setScalar(1); box.userData.used = false; }, 6000);
+        box.scale.setScalar(0.001); updateVisibility();
+        setTimeout(() => { box.scale.setScalar(1); box.userData.used = false; updateVisibility(); }, 6000);
       });
     },
   ];
@@ -553,8 +558,8 @@ function buildDesk(room, B, fx) {
     }
     hardware.build(g,'drawer-hardware');
     const content = new THREE.Group(); content.position.set(-0.05, 0.005, 0); tray.add(content);
-    items[i](content);
     const d = { g, open: 0, target: 0, vel: 0, x0: g.position.x };
+    items[i](content, d);
     drawers.push(d);
     makeInteractive(front, '点击 · 拉开抽屉', () => {
       d.target = d.target > 0 ? 0 : 0.42; sfxSlide(d.target > 0);
@@ -567,6 +572,7 @@ function buildDesk(room, B, fx) {
         d.vel += (k * (d.target - d.open) - c * d.vel) * dt;
         d.open += d.vel * dt;
         d.g.position.x = d.x0 - d.open;
+        d.updateContents?.();
       }
     },
   });

@@ -1,6 +1,6 @@
 {
   "name": "artemis-noel",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "給依依的聖誕禮物：可以離線遊玩的星際聖誕夜",
   "scripts": {
     "dev": "vite",

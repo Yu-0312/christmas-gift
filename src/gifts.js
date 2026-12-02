@@ -201,14 +201,30 @@ export function buildGifts(scene, fx, manifest = {}) {
       lid.remove(child); child.geometry.dispose();
     }
     lidRibbon.build(lid,'gift-lid-ribbon-batch');
+    // One continuous picking surface covers the wrapping, lid and bow. It
+    // follows the floating box without changing its rendered appearance.
+    const hitHeight = hb + lidTop + .012 + span * .65 + .04;
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(w + .06, hitHeight, dd + .06), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.name = `gift-interaction-volume-${i}`;
+    hit.position.y = hitHeight / 2 - .01;
+    inner.add(hit);
     scene.add(g);
     const gift = {
-      i, def: d, g, inner, body, lid, panels, glow, mats: [boxMat, ribMat, tagMat], opened: false, fired: false,
+      i, def: d, g, inner, hit, body, lid, panels, glow, mats: [boxMat, ribMat, tagMat], opened: false, fired: false,
       toy: null, openT: -1, emergeT: -1, home: g.position.clone(), homeRot: g.rotation.clone(),
       lidVel: new THREE.Vector3(), lidSpin: new THREE.Vector3(),
     };
     gifts.push(gift);
-    makeInteractive(inner, '点击 · 拆开礼盒', () => openGift(gift, fx), { priority: 3 });
+    makeInteractive(inner, '點擊 · 拆開禮盒', () => {
+      if (!giftInReach(gift)) { fx.toast('再靠近一點，就能拆開這份禮物'); return; }
+      openGift(gift, fx);
+    }, {
+      priority: 3,
+      // Picking a distant box gives guidance; opening is governed by the
+      // same horizontal reach as the room server, including in zero gravity.
+      reach: 6,
+      labelFn: () => giftInReach(gift) ? '點擊 · 拆開禮盒' : '再靠近一點 · 拆開這份禮物',
+    });
     fx.addFloater(g, { hover: rr(0.9, 1.6) });
     gift.floater = fx.floaters[fx.floaters.length - 1];
   });
@@ -219,12 +235,11 @@ export function buildGifts(scene, fx, manifest = {}) {
 export const REACH = 2.1;
 export function giftInReach(gift) {
   const p = window.__app?.player; if (!p || p.level !== 0) return false;
-  return Math.hypot(p.pos.x - gift.g.position.x, p.pos.z - gift.g.position.z) <= REACH;
+  return Math.hypot(p.pos.x - gift.home.x, p.pos.z - gift.home.z) <= REACH;
 }
 export function nearestGiftInReach() {
-  // no distance limit: the closest closed box, wherever you are
   let best = null, bd = 1e9; const p = window.__app?.player; if (!p) return null;
-  for (const gf of gifts) { if (gf.opened) continue; const d = Math.hypot(p.pos.x - gf.g.position.x, p.pos.z - gf.g.position.z); if (d < bd) { bd = d; best = gf; } }
+  for (const gf of gifts) { if (gf.opened || !giftInReach(gf)) continue; const d = Math.hypot(p.pos.x - gf.home.x, p.pos.z - gf.home.z); if (d < bd) { bd = d; best = gf; } }
   return best;
 }
 

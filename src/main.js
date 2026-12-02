@@ -190,6 +190,9 @@ async function init() {
   const hintEl = document.getElementById('hint');
   let hover = null, hoverHit = null;
   function pickAt(ndc) {
+    // Three.js defaults to a one-metre line tolerance: a balloon string can
+    // otherwise capture clicks on a clearly visible gift far below it.
+    ray.params.Line.threshold = .018;
     ray.setFromCamera(ndc, camera);
     const hits = ray.intersectObjects(interactives.filter((o) => isShown(o)), true);
     let best = null;
@@ -204,7 +207,8 @@ async function init() {
       // a closed gift (or other higher-priority target) behind an opened toy / the tree's soft hit volume still wins,
       // so toys that popped out of the front boxes never block the boxes behind them
       if (ia.floor) break;
-      if (h.distance - best.hit.distance > (best.pr === 0 ? 3.0 : 0.9)) break;
+      // Keep distant gift guidance reachable through a held/opened plush.
+      if (h.distance - best.hit.distance > (best.pr === 0 ? 6.0 : 0.9)) break;
       if ((ia.priority ?? 1) > best.pr) best = { obj: o, hit: h, pr: ia.priority ?? 1 };
     }
     return best;
