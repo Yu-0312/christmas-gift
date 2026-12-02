@@ -1,4 +1,5 @@
 import { createQuestState, reduceQuest } from '../src/quest.js';
+import { ROOFTOP_SEATS } from '../src/roof-layout.js';
 
 export const ROOM_TTL = 24 * 60 * 60 * 1000;
 export const PRESENCE_TTL = 25 * 1000;
@@ -11,7 +12,7 @@ const ZONES = new Set(['cabin', 'roof', 'planet', 'space', 'transit']);
 // HULL's outer railing collider faces, not the smaller glass dome footprint.
 // Keep this renderer-free contract aligned with src/roof.js via geometry tests.
 export const ROOF_BOUNDS = { x0: -21.4, x1: 19.4, z0: -3.95, z1: 12.9, floorY: 7.66 };
-export const FIREWORKS_SEAT = [3.08, 7.66, 5.83];
+export const FIREWORKS_SEAT = ROOFTOP_SEATS.find(seat => seat.id === 'garden-right').position;
 export const FIREWORKS_DURATION = 44; // Seconds; startAt and serverNow use Unix milliseconds.
 const COMMANDS = new Set(['open', 'hold', 'drop', 'zero', 'quest', 'resetGifts', 'resetQuest', 'fireworks']);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -70,7 +71,7 @@ export const QUEST_TARGETS = {
 };
 
 export function cleanPose(input) {
-  objectBody(input, ['zone','position','quaternion','local','speed','seated','wave','active']);
+  objectBody(input, ['zone','position','quaternion','local','speed','seated','seatId','wave','active']);
   if (!ZONES.has(input.zone) || !vector(input.position,3) || !vector(input.quaternion,4)) invalid('invalid_pose', 'Pose requires a valid zone, position and quaternion.');
   if (input.position.some(v => Math.abs(v)>10000)) invalid('pose_bounds', 'Position is outside the world.');
   const qLength = length(input.quaternion);
@@ -81,6 +82,11 @@ export function cleanPose(input) {
   const [x,y,z] = input.position;
   if (input.zone === 'cabin' && (Math.abs(x)>4.3 || Math.abs(z)>4.35 || Math.abs(y)>.25)) invalid('pose_bounds', 'Cabin pose must be on the cabin floor.');
   if (input.zone === 'roof' && (x < ROOF_BOUNDS.x0 || x > ROOF_BOUNDS.x1 || z < ROOF_BOUNDS.z0 || z > ROOF_BOUNDS.z1 || Math.abs(y-ROOF_BOUNDS.floorY)>.35)) invalid('pose_bounds', 'Roof pose must be on the rooftop.');
+  if (input.seatId != null) {
+    const seat = ROOFTOP_SEATS.find(seat => seat.id === input.seatId);
+    if (!seat || input.zone !== 'roof' || input.seated !== true) invalid('invalid_seat', 'A seat requires a seated rooftop pose and a known seat ID.');
+    if (distanceXZ(input.position, seat.position) > .4) invalid('seat_position', 'Seated feet must match the requested seat.');
+  }
   let local = null;
   if (input.zone === 'planet') {
     if (!vector(input.local,3)) invalid('invalid_pose', 'Planet pose requires local feet coordinates.');
@@ -89,7 +95,8 @@ export function cleanPose(input) {
     const expected = planetWorldPosition(local);
     if (Math.hypot(...expected.map((v,i)=>v-input.position[i]))>.35) invalid('pose_transform', 'Planet local and world feet disagree.');
   } else if (input.local != null) invalid('invalid_pose', 'Only planet poses have local coordinates.');
-  return {zone:input.zone,position:input.position.slice(),quaternion:normalized(input.quaternion),local,speed,seated:input.seated??false,wave:input.wave??false,active:input.active??true};
+  return {zone:input.zone,position:input.position.slice(),quaternion:normalized(input.quaternion),local,speed,seated:input.seated??false,
+    ...(input.seatId !== undefined ? {seatId:input.seatId} : {}),wave:input.wave??false,active:input.active??true};
 }
 
 export function cleanCommands(commands = []) {
@@ -132,16 +139,51 @@ function dropPosition(player) {
   // Network avatars face +Z. Drop in front, with the toy facing its visitor.
   return [clamp(pose.position[0]+Math.sin(yaw)*.75,-3.7,3.6),0,clamp(pose.position[2]+Math.cos(yaw)*.75,-3.15,3.65),wrapAngle(yaw+Math.PI)];
 }
-export function releaseOwnership(room, player, { gifts=true, can=true } = {}) {
+function occupiedSeatId(pose) {
+  if (pose?.zone !== 'roof' || !pose.seated || !pose.active) return null;
+  if (pose.seatId) return pose.seatId;
+  // Old clients have no seat IDs. Their actual nearby seat still blocks a new
+  // claimant, while their existing seated/fireworks protocol remains accepted.
+  let nearest = null, distance = .4;
+  for (const seat of ROOFTOP_SEATS) {
+    const next = distanceXZ(pose.position, seat.position);
+    if (next < distance) { nearest = seat.id; distance = next; }
+  }
+  return nearest;
+}
+function releaseSeat(player) {
+  if (player.pose?.seated || player.pose?.seatId != null) {
+    player.pose = { ...player.pose, seated: false, ...(Object.hasOwn(player.pose, 'seatId') ? {seatId:null} : {}) };
+  }
+  delete player.seatConflict;
+}
+export function releaseOwnership(room, player, { gifts=true, can=true, seat=true } = {}) {
   if (gifts) room.world.heldBy.forEach((owner,index)=>{if(owner===player.id){room.world.heldBy[index]=null;room.world.placed[index]=dropPosition(player);}});
   if (can && room.world.canHolder===player.id) room.world.canHolder=null;
+  if (seat) releaseSeat(player);
 }
 export function expireOwnership(room, now) {
-  for(const player of room.players) if(player.left || now-player.lastSeen>=RELEASE_TTL) releaseOwnership(room,player);
+  for(const player of room.players) {
+    if(player.left || now-player.lastSeen>=RELEASE_TTL) releaseOwnership(room,player);
+    else if(now-player.lastSeen>=PRESENCE_TTL) releaseSeat(player);
+  }
 }
 export function applyPose(room, player, pose) {
   if (player.pose.zone==='cabin' && pose.zone!=='cabin') releaseOwnership(room,player,{gifts:true,can:false});
   if (player.pose.zone==='planet' && pose.zone!=='planet') releaseOwnership(room,player,{gifts:false,can:true});
+  delete player.seatConflict;
+  if (pose.seatId && pose.active) {
+    const seat = ROOFTOP_SEATS.find(seat => seat.id === pose.seatId);
+    const owner = room.players.find(peer => peer.id !== player.id && !peer.left && occupiedSeatId(peer.pose) === seat.id);
+    if (owner) {
+      player.seatConflict = {seatId:seat.id, occupiedBy:owner.id};
+      // Return a valid standing pose, never a stranded transition or a second
+      // seated avatar in the same slot. The client restores its walkable origin.
+      const standing = player.pose.zone === 'roof' && !player.pose.seated ? player.pose.position.slice()
+        : [seat.position[0], seat.position[1], seat.position[2] + 1.2];
+      pose = {...pose, position:standing, seated:false, seatId:null, speed:0};
+    } else pose = {...pose, position:[...seat.position], speed:0};
+  } else if (!pose.active && pose.seatId) pose = {...pose, seated:false, seatId:null};
   player.pose=pose;
 }
 
@@ -171,7 +213,7 @@ function execute(room, player, command, now) {
     case 'fireworks':
       if(!available(player,'roof'))return commandError('wrong_zone');
       if(!player.pose.seated)return commandError('not_seated');
-      if(distanceXZ(player.pose.position,FIREWORKS_SEAT)>1.6)return commandError('out_of_reach');
+      if(!ROOFTOP_SEATS.some(seat=>distanceXZ(player.pose.position,seat.position)<=1.6))return commandError('out_of_reach');
       // The winning room CAS selects one show for both visitors. A losing
       // simultaneous start reuses it on retry; snapshots never restart it.
       if(!world.fireworks || now>=world.fireworks.startAt+FIREWORKS_DURATION*1000){
@@ -222,5 +264,6 @@ export function applyCommands(room, player, commands, now) {
 }
 export function publicSnapshot(room, self, now, acks = []) {
   return {roomId:room.roomId,selfId:self.id,hostId:room.hostId,revision:room.revision,lastCommandId:self.lastCommandId,serverNow:now,
+    ...(self.seatConflict ? {seatConflict:structuredClone(self.seatConflict)} : {}),
     world:structuredClone({...room.world,fireworks:room.world.fireworks??null}),players:room.players.filter(p=>!p.left&&now-p.lastSeen<PRESENCE_TTL).map(p=>({id:p.id,name:p.name,style:p.style,pose:structuredClone(p.pose),lastSeen:p.lastSeen})),acks};
 }

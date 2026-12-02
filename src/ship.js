@@ -5,7 +5,7 @@ import { WIN } from './cabin.js';
 
 export const SHIP = { center: new THREE.Vector3(-2, 1.5, 4.5) };
 // rooftop greenhouse dome (walkable upper level)
-export const DOME = { x: 5.7, z: 4.5, len: 18, r: 3.3, floorY: 7.66, doorHalf: 0.75, doorH: 2.35 };
+export const DOME = { x: 5.7, z: 4.5, len: 18, r: 3.3, floorY: 7.66, doorHalf: 1.05, doorH: 2.55 };
 export const HULL = { x0: -22, x1: 20, z0: -4.55, z1: 13.5, top: 7.6 };
 
 // A closed thin shell has an inner bowl, outer back and solid lip. The old
@@ -194,22 +194,28 @@ export function buildShip(scene) {
   capEnd.position.set(domeX - domeLen / 2, Y1, domeZ); capEnd.rotation.set(0, -Math.PI / 2, 0); capEnd.renderOrder = 3; ship.add(capEnd);
   roofTargets.push(capEnd);
   // +x end: flat glass end wall with an open arched doorway onto the hull-top deck
-  const endWall = new THREE.Shape();
-  endWall.moveTo(-domeR, 0); endWall.absarc(0, 0, domeR, Math.PI, 0, true); endWall.lineTo(-domeR, 0);
-  const door = new THREE.Path();
-  door.moveTo(-DOME.doorHalf, 0); door.lineTo(-DOME.doorHalf, DOME.doorH - DOME.doorHalf);
-  door.absarc(0, DOME.doorH - DOME.doorHalf, DOME.doorHalf, Math.PI, 0, true); door.lineTo(DOME.doorHalf, 0); door.lineTo(-DOME.doorHalf, 0);
-  endWall.holes.push(door);
+  const endWall = new THREE.Shape(), shoulder = DOME.doorH - DOME.doorHalf;
+  // One continuous U-shaped outline makes the opening reach the deck. The
+  // entrance is an open arch, never a closed glass panel or a raised sill.
+  endWall.moveTo(-domeR, 0); endWall.absarc(0, 0, domeR, Math.PI, 0, true);
+  endWall.lineTo(DOME.doorHalf, 0); endWall.lineTo(DOME.doorHalf, shoulder);
+  endWall.absarc(0, shoulder, DOME.doorHalf, 0, Math.PI, false);
+  endWall.lineTo(-DOME.doorHalf, 0); endWall.lineTo(-domeR, 0);
   const ew = new THREE.Mesh(new THREE.ShapeGeometry(endWall, 32), domeGlass);
+  ew.name = 'greenhouse-open-east-arch';
   ew.rotation.y = Math.PI / 2; ew.position.set(domeX + domeLen / 2, Y1, domeZ); ew.renderOrder = 3; ship.add(ew);
   roofTargets.push(ew);
   // copper door frame + amber threshold light
   const frameShape = new THREE.Shape();
   const fo = DOME.doorHalf + 0.12;
-  frameShape.moveTo(-fo, 0); frameShape.lineTo(-fo, DOME.doorH - DOME.doorHalf); frameShape.absarc(0, DOME.doorH - DOME.doorHalf, fo, Math.PI, 0, true); frameShape.lineTo(fo, 0); frameShape.lineTo(-fo, 0);
-  frameShape.holes.push(door);
+  frameShape.moveTo(-fo, 0); frameShape.lineTo(-fo, shoulder);
+  frameShape.absarc(0, shoulder, fo, Math.PI, 0, true); frameShape.lineTo(fo, 0);
+  frameShape.lineTo(DOME.doorHalf, 0); frameShape.lineTo(DOME.doorHalf, shoulder);
+  frameShape.absarc(0, shoulder, DOME.doorHalf, 0, Math.PI, false); frameShape.lineTo(-DOME.doorHalf, 0); frameShape.lineTo(-fo, 0);
   B.add(new THREE.ExtrudeGeometry(frameShape, { depth: 0.18, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 2, curveSegments: 20 }), copper, [domeX + domeLen / 2 - 0.09, Y1, domeZ], [0, Math.PI / 2, 0]);
-  B.add(new THREE.BoxGeometry(0.1, 0.02, DOME.doorHalf * 2), amberWin, [domeX + domeLen / 2, Y1 + 0.07, domeZ], [0, 0, 0], [1, 1, 1], { cast: false });
+  for (const dz of [-DOME.doorHalf + .15, DOME.doorHalf - .15]) {
+    B.add(new THREE.BoxGeometry(.65, .012, .055), amberWin, [domeX + domeLen / 2, DOME.floorY + .007, domeZ + dz], [0, 0, 0], [1, 1, 1], { cast: false });
+  }
   for (let i = 0; i <= 12; i++) {
     const x = domeX - domeLen / 2 + i * domeLen / 12;
     B.add(new THREE.TorusGeometry(domeR, 0.07, 6, 30, Math.PI), copperDark, [x, Y1, domeZ], [0, Math.PI / 2, 0]);

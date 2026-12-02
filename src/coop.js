@@ -6,6 +6,7 @@ import { createCoopAvatar, animateCoopAvatar, disposeCoopAvatar } from './co-op-
 import { gifts, openGift, resetGifts } from './gifts.js';
 import { state } from './util.js';
 import { tr } from './i18n.js';
+import { ROOFTOP_SEATS } from './roof-layout.js';
 
 // Story progress and possession are separate: after a carrier leaves, the
 // same empty/filled can returns to its home without replaying a quest step.
@@ -22,6 +23,7 @@ export function applyCoopCanVisual(rosePlanet, world) {
 export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx }) {
   let ui, snapshot = null, remote = null, remoteId = null, remoteStyle = null, waveUntil = 0, applying = false, lastZone = null;
   let previousLocal = null, previousSample = 0, lastShadowTime = -Infinity;
+  let coopMode = null;
   const rawHold=app.toggleHold,rawDrop=app.putDown,rawReset=app.resetAll,rawZero=fx.toggleZeroG;
   const pos=new THREE.Vector3(),q=new THREE.Quaternion(),yaw=new THREE.Quaternion(),rootQ=new THREE.Quaternion(),offset=new THREE.Vector3();
   const targetPosition=new THREE.Vector3(),targetQuaternion=new THREE.Quaternion();
@@ -36,17 +38,24 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
     }else{
       previousLocal=null;pos.set(player.pos.x,player.floorY,player.pos.z);
       if(app.seated&&player.seat)pos.set(player.seat.x,player.floorY,player.seat.z);
+      const seat = zone === 'roof' && app.seated ? ROOFTOP_SEATS.find(seat => seat.id === app.seatId) : null;
+      if(seat)pos.fromArray(seat.position);
       if(zone==='space'||zone==='transit')pos.copy(camera.position).add(new THREE.Vector3(0,-1.66,0));
-      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,player.yaw+Math.PI);
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,(seat?.yaw??player.yaw)+Math.PI);
     }
-    return {zone,position:pos.toArray(),quaternion:q.toArray(),local,speed:Math.min(speed,5),seated:!!app.seated,wave:performance.now()<waveUntil,active:!!app.started};
+    return {zone,position:pos.toArray(),quaternion:q.toArray(),local,speed:Math.min(speed,5),seated:!!app.seated,
+      ...(zone==='roof'&&app.seated&&app.seatId ? {seatId:app.seatId} : {}),wave:performance.now()<waveUntil,active:!!app.started};
   }
-  const client=new CoopClient({getPose,onSnapshot:applySnapshot,onStatus(kind){ui?.status(kind);if(kind==='solo'||kind==='expired')cleanupRemote();else if(kind==='connected')fireworksIntent.connected();}});
+  function syncCoopMode(){
+    const enabled=!!client.session;
+    if(coopMode!==enabled){coopMode=enabled;app.setCoopMode?.(enabled);}
+  }
+  const client=new CoopClient({getPose,onSnapshot:applySnapshot,onStatus(kind){syncCoopMode();ui?.status(kind);if(kind==='solo'||kind==='expired')cleanupRemote();else if(kind==='connected')fireworksIntent.connected();}});
   const fireworksIntent=createCoopFireworksIntent({
     client,
     canStart:()=>!!app.started&&!!app.seated&&!!player.seat&&!app.transition&&!app.atRose&&!state.outside&&player.level===1,
     onWaiting:()=>fx.toast('正在重新連線；留在座位上，連上後會開始煙火。'),
-    onDenied:()=>fx.toast('煙火還沒開始。請起身，再坐到他身邊。'),
+    onDenied:()=>fx.toast('煙火還沒開始。請起身，再坐到椅子上。'),
   });
   async function command(type,fields={}){
     const ack=await client.command(type,fields);
@@ -57,6 +66,7 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
     return ack;
   }
   function cleanupRemote(){
+    syncCoopMode();
     fireworksIntent.cancel();
     app.clearCoopFireworks?.();
     if(remote){scene.remove(remote);disposeCoopAvatar(remote);remote=null;remoteId=null;state.shadowDirty=true;}
@@ -69,6 +79,12 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
   function applySnapshot(data){
     const previous=snapshot;snapshot=data;applying=true;
     try{
+      syncCoopMode();
+      if(data.seatConflict?.seatId===app.seatId && app.seated){
+        fireworksIntent.cancel();
+        app.standUp?.();
+        fx.toast('這個座位剛被對方坐下了，換旁邊的座位一起看吧。');
+      }
       if(!previous&&!app.started&&data.players[0]?.id!==data.selfId){player.pos.set(.9,0,1.25);player.setLook(2.5,-.04);player.vel.set(0,0,0);}
       const world=data.world;
       if(gifts.some((gift,i)=>gift.opened&&!world.opened[i]))resetGifts(fx);
@@ -122,6 +138,18 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
     open(gift){return command('open',{gift:gift.i});},
     fireworks(){return fireworksIntent.request();},
     cancelFireworks(){fireworksIntent.cancel();},
+    seatOccupant(id){
+      if(!client.session)return null;
+      return snapshot?.players.find(person=>{
+        const pose=person.pose;
+        if(!pose?.active||pose.zone!=='roof'||!pose.seated)return false;
+        if(pose.seatId)return pose.seatId===id;
+        let closest=null,distance=.4;
+        for(const seat of ROOFTOP_SEATS){const next=Math.hypot(pose.position[0]-seat.position[0],pose.position[2]-seat.position[2]);if(next<distance){closest=seat.id;distance=next;}}
+        return closest===id;
+      })??null;
+    },
+    canSit(id){const owner=api.seatOccupant(id);return ROOFTOP_SEATS.some(seat=>seat.id===id)&&(!owner||owner.id===client.session?.selfId);},
     async quest(target){
       const before=app.getQuestState().stage;
       if(['fill-can','water-rose'].includes(before)&&['spring','rose'].includes(target)&&snapshot?.world.canHolder!==client.session?.selfId){
@@ -154,6 +182,7 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
     },
   };
   app.coop=api;
+  syncCoopMode();
   ui=createCoopUI({client,onPanel(open){app.coopPanelOpen=open;player.keys.clear();player.enabled=!open&&!app.dialogueOpen;if(open&&player.locked)document.exitPointerLock?.();},onWave(){waveUntil=performance.now()+2400;fx.toast('向對方揮揮手。');}});
   return api;
 }

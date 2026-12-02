@@ -4,6 +4,9 @@ import { DOME, HULL, antennaDishGeometry } from './ship.js';
 import { buildBoy } from './boy.js';
 import { M, candyCane } from './cabin.js';
 import { buildWinterPlanting, buildWinterFir } from './roof-botany.js';
+import { buildRoofTerrace } from './roof-terrace.js';
+import { ROOFTOP_SEATS } from './roof-layout.js';
+import { tr } from './i18n.js';
 import {
   srand, canvasTex, noiseSpeckle, rbox, mesh, makeInteractive, addBoxCollider, addCircleCollider,
   collisionLevel, starShape, starFlareTexture, textTexture, knitTexture,
@@ -21,7 +24,7 @@ export function buildRoof(scene, fx) {
   const g = new THREE.Group(); g.name = 'roof'; scene.add(g);
   const B = new Batcher();
 
-  // ---- warm timber deck (rectangle + round ends under the end caps) ----
+  // ---- warm timber deck (flat east exit, rounded west glass cap) ----
   const deckTex = canvasTex(512, 512, (c, w, h) => {
     c.fillStyle = '#5a3a22'; c.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 32) {
@@ -36,7 +39,7 @@ export function buildRoof(scene, fx) {
   deckTex.wrapS = deckTex.wrapT = THREE.RepeatWrapping;
   const deckShape = new THREE.Shape();
   deckShape.moveTo(-halfL, -R + 0.15); deckShape.lineTo(halfL, -R + 0.15);
-  deckShape.absarc(halfL, 0, R - 0.15, -Math.PI / 2, Math.PI / 2, false);
+  deckShape.lineTo(halfL, R - .15);
   deckShape.lineTo(-halfL, R - 0.15);
   deckShape.absarc(-halfL, 0, R - 0.15, Math.PI / 2, Math.PI * 1.5, false);
   const deckGeo = new THREE.ShapeGeometry(deckShape, 24);
@@ -168,20 +171,27 @@ export function buildRoof(scene, fx) {
   for (const bx of [cx - 3.2, cx + 5.2]) {
     for (const side of [-1, 1]) {
       const bz = cz + side * 1.35;
-      // Keep the original .48 seat surface and footprint for the seated scene.
-      for (let slat = 0; slat < 4; slat++) B.add(rbox(1.3, .06, .092, .012), M.walnutLight, [bx, FY + .45, bz - .151 + slat * .101]);
+      const sharedBench = bx === cx - 3.2 && side === 1;
+      const benchX = sharedBench ? 2.64 : bx, width = sharedBench ? 1.95 : 1.3;
+      const legOffset = sharedBench ? .82 : .55;
+      // Keep the .48 seat surface; the shared bench has room for both people.
+      for (let slat = 0; slat < 4; slat++) B.add(rbox(width, .06, .092, .012), M.walnutLight, [benchX, FY + .45, bz - .151 + slat * .101]);
       for (let slat = 0; slat < 3; slat++) {
         const y = .57 + slat * .112;
-        B.add(rbox(1.3, .095, .045, .011), M.walnutLight, [bx, FY + y, bz + side * (.205 + (y - .48) * .12)], [-side * .12, 0, 0]);
+        B.add(rbox(width, .095, .045, .011), M.walnutLight, [benchX, FY + y, bz + side * (.205 + (y - .48) * .12)], [-side * .12, 0, 0]);
       }
-      for (const lx of [-.55, .55]) {
-        B.add(rbox(.045, .40, .32, .016), M.copperDark, [bx + lx, FY + .22, bz]);
-        B.add(rbox(.065, .032, .36, .012), M.copperDark, [bx + lx, FY + .016, bz]);
-        B.add(rbox(.035, .49, .035, .009), M.copperDark, [bx + lx, FY + .59, bz + side * .22], [-side * .12, 0, 0]);
-        for (const z of [-.15, .15]) B.add(new THREE.SphereGeometry(.009, 8, 6), M.copper, [bx + lx, FY + .482, bz + z], [0, 0, 0], [1, .3, 1]);
+      for (const lx of [-legOffset, legOffset]) {
+        B.add(rbox(.045, .40, .32, .016), M.copperDark, [benchX + lx, FY + .22, bz]);
+        B.add(rbox(.065, .032, .36, .012), M.copperDark, [benchX + lx, FY + .016, bz]);
+        B.add(rbox(.035, .49, .035, .009), M.copperDark, [benchX + lx, FY + .59, bz + side * .22], [-side * .12, 0, 0]);
+        for (const z of [-.15, .15]) B.add(new THREE.SphereGeometry(.009, 8, 6), M.copper, [benchX + lx, FY + .482, bz + z], [0, 0, 0], [1, .3, 1]);
       }
-      B.add(rbox(1.08, .04, .035, .008), M.copperDark, [bx, FY + .19, bz + side * .11]);
-      collisionLevel.current = 1; addBoxCollider(bx - 0.65, bz - 0.22, bx + 0.65, bz + 0.22, 'bench'); collisionLevel.current = 0;
+      B.add(rbox(width - .22, .04, .035, .008), M.copperDark, [benchX, FY + .19, bz + side * .11]);
+      if (sharedBench) {
+        const fabric = new THREE.MeshStandardMaterial({ map: knitTexture('#69867b', '#d1d9c7'), roughness: 1 });
+        for (const x of [2.2, 3.08]) B.add(rbox(.68, .06, .35, .028, 3), fabric, [x, FY + .51, bz]);
+      }
+      collisionLevel.current = 1; addBoxCollider(benchX - width / 2, bz - .22, benchX + width / 2, bz + .22, 'bench'); collisionLevel.current = 0;
     }
     // knit cushion
     B.add(rbox(0.4, 0.06, 0.35, 0.025, 2), new THREE.MeshStandardMaterial({ map: knitTexture('#7d1f1c', '#e9d6b4'), roughness: 1 }), [bx - 0.3, FY + 0.5, cz - 1.35]);
@@ -206,8 +216,9 @@ export function buildRoof(scene, fx) {
     lanterns.push([lx, lz]);
   }
   // greenhouse sign on the end arch
-  const signTex = textTexture('WINTER GARDEN · UNDER THE STARS', { w: 1024, h: 128, font: 'bold 54px sans-serif', color: '#ffbf72', bg: '#140d08', glow: 12 });
-  const sign = mesh(new THREE.PlaneGeometry(2.2, 0.275), new THREE.MeshBasicMaterial({ map: signTex, color: 0xcccccc }), cx + halfL - 0.2, FY + 2.55, cz, g, { cast: false });
+  const signTex = textTexture('← 觀星露台 · TERRACE', { w: 1024, h: 128, font: 'bold 56px sans-serif', color: '#f1dfbf', bg: '#26352f', glow: 3 });
+  const sign = mesh(new THREE.PlaneGeometry(2.1, 0.2625), new THREE.MeshBasicMaterial({ map: signTex, color: 0xeeeeee }), cx + halfL - 0.2, FY + 2.86, cz, g, { cast: false });
+  sign.name = 'greenhouse-terrace-sign';
   sign.rotation.y = -Math.PI / 2;
   // lift hatch back down to the cabin
   const hatch = new THREE.Group(); hatch.position.set(cx - halfL - 1.6, FY, cz); g.add(hatch);
@@ -322,6 +333,7 @@ export function buildRoof(scene, fx) {
   });
   collisionLevel.current = 1; addCircleCollider(tx, tz, 0.45, 'tele'); collisionLevel.current = 0;
   D.build(g, 'roof-deck');
+  const terrace = buildRoofTerrace(g, ROOFTOP_SEATS, deckTex);
 
   // ================= the boy on the bench =================
   const boy = buildBoy();
@@ -329,8 +341,30 @@ export function buildRoof(scene, fx) {
   boy.root.position.set(benchX - 0.3, FY + 0.48, benchZ - 0.04);
   boy.root.rotation.y = Math.PI; // facing -z: across the aisle, out through the glass toward Earth
   g.add(boy.root);
-  const seat = { pos: new THREE.Vector3(benchX + 0.58, FY + 0.48 + 0.74, benchZ - 0.02), yaw: 1.1, pitch: 0.1 };
-  makeInteractive(boy.hit, '点击 · 坐到他身边', () => window.__app?.sitBeside(seat), { priority: 2 });
+  let coopMode = false;
+  const seats = ROOFTOP_SEATS.map(spec => ({ ...spec, pos: new THREE.Vector3(...spec.position).add(new THREE.Vector3(0, spec.eyeHeight, 0)), pitch: .1 }));
+  const seat = seats.find(item => item.id === 'garden-right');
+  for (const item of seats) {
+    const outdoor = item.kind === 'terrace';
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(outdoor ? .79 : .76, outdoor ? 1.02 : .62, outdoor ? .84 : .44), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.name = `rooftop-seat-hit-${item.id}`;
+    hit.position.set(item.position[0], FY + (outdoor ? .54 : .57), item.position[2]);
+    hit.userData.rooftopSeatId = item.id; g.add(hit); item.hit = hit;
+    item.available = item.id !== 'garden-left';
+    const label = () => tr(outdoor ? '坐下 · 看露台的星空' : '坐下 · 並肩看星星');
+    makeInteractive(hit, null, () => {
+      if (!item.available || (item.id === 'garden-left' && !coopMode)) return;
+      globalThis.window?.__app?.sitBeside(item);
+    }, { priority: 2, labelFn: label });
+  }
+  makeInteractive(boy.hit, '点击 · 坐到他身边', () => { if (!coopMode) globalThis.window?.__app?.sitBeside(seat); }, { priority: 2 });
+  function setCoopMode(active) {
+    coopMode = !!active;
+    boy.root.visible = boy.hit.visible = !coopMode;
+    const left = seats.find(item => item.id === 'garden-left');
+    left.available = left.hit.visible = coopMode;
+  }
+  setCoopMode(false);
 
   // ================= colliders for the rooftop level =================
   collisionLevel.current = 1;
@@ -352,9 +386,9 @@ export function buildRoof(scene, fx) {
 
   return {
     group: g,
-    boy, seat,
+    boy, seat, seats, terrace, setCoopMode,
     update(t, dt, viewer) {
-      boy.update(t, dt, viewer);
+      if (boy.root.visible) boy.update(t, dt, viewer);
       wob.v += (-30 * wob.x - 2.5 * wob.v) * dt; wob.x += wob.v * dt;
       tree.rotation.z = wob.x * 0.06; tree.rotation.x = wob.x * 0.03;
       star.rotation.y += dt * 0.4;

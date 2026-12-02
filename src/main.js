@@ -642,16 +642,27 @@ async function init() {
   app.syncCoopFireworks = (show, serverNow) => rooftopClock.sync(show, serverNow);
   app.clearCoopFireworks = () => { rooftopShow.exit(); rooftopClock.reset(); };
   app.seated = false;
-  app.sitBeside = (seat) => {
-    if (app.seated || app.transition) return;
+  app.seatId = null;
+  app.sitBeside = (requestedSeat) => {
+    if (app.seated || app.transition || !app.started || player.level !== 1 || app.atRose || state.outside) return false;
+    const seat = roof.seats.find(item => item.id === requestedSeat?.id);
+    if (!seat || (!app.coop?.active && seat.id === 'garden-left')) return false;
+    if (Math.hypot(player.pos.x - seat.pos.x, player.pos.z - seat.pos.z) > 2.3) {
+      fx.toast('走近椅子，再坐下來看看星空。'); return false;
+    }
+    if (app.coop?.canSit && !app.coop.canSit(seat.id)) {
+      fx.toast('這個位置有人坐了，旁邊還有一張椅子。'); return false;
+    }
     void finaleMusic.preload();
     app.seated = true;
+    app.seatId = seat.id;
     player.vel.set(0, 0, 0);
     app.seatReturn = { pos: player.pos.clone(), yaw: player.yaw, pitch: player.pitch };
+    foreverMoment.setAnchor(seat.pos.clone().add(new THREE.Vector3(.12, .24, -1.55)), fireworksYaw);
     const start = camera.position.clone(), q0 = camera.quaternion.clone();
     const watchPitch = .32;
     const qEnd = new THREE.Quaternion().setFromEuler(new THREE.Euler(watchPitch, fireworksYaw, 0, 'YXZ'));
-    roof.boy.attention = 1;
+    roof.boy.attention = !app.coop?.active && seat.kind === 'garden' ? 1 : 0;
     sfxSoft();
     app.transition = {
       kind: 'seat', t: 0, dur: 1.6, update(u) {
@@ -668,12 +679,13 @@ async function init() {
         else rooftopClock.startLocal();
       },
     };
+    return true;
   };
   app.standUp = () => {
     if (!app.seated || (app.transition && app.transition.kind !== 'seat')) return;
     const interrupted = app.transition?.kind === 'seat';
     if (interrupted) app.transition = null;
-    app.seated = false; player.seat = null; roof.boy.attention = 0;
+    app.seated = false; app.seatId = null; player.seat = null; roof.boy.attention = 0;
     app.coop?.cancelFireworks?.();
     rooftopShow.unwatch();
     const back = app.seatReturn;
@@ -682,6 +694,17 @@ async function init() {
       if (interrupted) player.setLook(back.yaw, back.pitch);
     }
     player.update(0.016);
+  };
+  let roofCoopMode = false;
+  app.setCoopMode = (active) => {
+    const next = !!active;
+    if (next === roofCoopMode) return;
+    // A room boundary cancels the old seat intent before changing who belongs
+    // on the bench; reconnects within the same room preserve the current seat.
+    if (app.seated) app.standUp();
+    roofCoopMode = next;
+    roof.setCoopMode(next);
+    state.shadowDirty = true;
   };
 
   // ---------------- levels: cabin (0) <-> rooftop greenhouse (1), via the corridor lift ----------------
