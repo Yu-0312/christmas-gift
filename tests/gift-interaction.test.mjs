@@ -9,7 +9,7 @@ import { buildGifts, gifts, GIFT_DEFS, giftInReach, nearestGiftInReach, openGift
 import { colliders, interactives, state, rnd, rr, makeInteractive } from '../src/util.js';
 import { Player } from '../src/player.js';
 import { tr } from '../src/i18n.js';
-import { makeRoom, createParticipant, applyCommands, defaultPose } from '../server/coop-protocol.js';
+import { makeRoom, createParticipant, applyCommands, defaultPose, GIFT_POSITIONS } from '../server/coop-protocol.js';
 
 const noop = () => {};
 const center = new THREE.Vector2();
@@ -94,7 +94,10 @@ test('all twelve actual cabin gifts remain pickable and open from anywhere in th
   const cabin = buildCabin(scene, fx); buildBed(cabin, fx); buildTree(cabin, fx); buildGifts(scene, fx);
   await Promise.all(gifts.map(gift => gift.toy.splat?.initialized));
   assert.equal(gifts.length, 12); assert.equal(GIFT_DEFS.length, 12);
-  assert.ok(gifts.find(gift => gift.def.toy === 'splat').toy.splat.numSplats > 0, 'original splat is really instantiated');
+  assert.deepEqual(GIFT_DEFS.map(gift => gift.pos), GIFT_POSITIONS, 'all twelve gifts retain their server indices and positions');
+  const splatGifts = gifts.filter(gift => gift.def.toy === 'splat');
+  assert.deepEqual(splatGifts.map(gift => gift.i), [0, 6]);
+  for (const gift of splatGifts) assert.ok(gift.toy.splat.numSplats > 0, `${gift.def.name}: splat really instantiated`);
   // Only deferred visual/audio side effects are suppressed, never picking or gift logic.
   t.mock.method(globalThis, 'setTimeout', () => 0);
   const { pickAt, click, updateHeld } = await hostInteraction(camera, player, window.__app);
@@ -368,10 +371,50 @@ test('all twelve actual cabin gifts remain pickable and open from anywhere in th
     } finally { delete window.__app.toggleHold; }
   });
 
+  await t.test('both knitted tree/penguin gifts can be picked by either figure and retain independent multiplayer ownership', () => {
+    reset();
+    for (const gift of gifts) { gift.g.visible = false; gift.toy.wrapper.visible = false; }
+    const a = createParticipant('tree-a', 'test-hash-a', '紅帽', 'boy', 0);
+    const b = createParticipant('tree-b', 'test-hash-b', '綠帽', 'girl', 0);
+    const room = makeRoom('tree-pair', a, 0); room.players.push(b);
+    let selected = null;
+    window.__app.toggleHold = toy => { selected = toy; };
+    try {
+      for (const [index, gift] of splatGifts.entries()) {
+        const toy = gift.toy, participant = index === 0 ? a : b;
+        gift.g.visible = true;
+        const opening = cast(nearby(gift)[0], target(gift));
+        assert.equal(opening?.obj, gift.inner);
+        opening.obj.userData.interact.onClick(opening.hit);
+        for (let frame = 0; frame < 120; frame++) updateGifts(1 / 60, frame / 60);
+        scene.updateMatrixWorld(true);
+        assert.equal(toy.wrapper.visible, true); assert.equal(gift.inner.visible, false);
+        for (const [figure, point] of [['tree', [-.13, .4, 0]], ['penguin', [.16, .38, .08]]]) {
+          const aim = toy.body.localToWorld(new THREE.Vector3(...point));
+          const from = nearby(gift).find(point => cast(point, aim)?.obj === toy.inner);
+          assert.ok(from, `${gift.def.name}: ${figure} can be reached by the host picker`);
+          const picked = cast(from, aim);
+          picked.obj.userData.interact.onClick(picked.hit);
+          assert.equal(selected, toy, `${figure} selects the same complete gift`);
+        }
+        participant.pose = { ...defaultPose(), position: [gift.home.x, 0, gift.home.z + .6] };
+        const ack = applyCommands(room, participant, [{ id: 1, type: 'open', gift: gift.i }, { id: 2, type: 'hold', gift: gift.i }], 0);
+        assert.ok(ack.every(result => result.ok));
+        assert.equal(room.world.heldBy[gift.i], participant.id);
+        toy.wrapper.visible = false;
+      }
+      assert.equal(room.world.heldBy[0], a.id); assert.equal(room.world.heldBy[6], b.id);
+      b.pose = { ...defaultPose(), position: [...a.pose.position] };
+      const blocked = applyCommands(room, b, [{ id: 3, type: 'hold', gift: 0 }], 0);
+      assert.equal(blocked[0].error, 'already_held');
+      assert.equal(room.world.heldBy[0], a.id); assert.equal(room.world.heldBy[6], b.id);
+    } finally { delete window.__app.toggleHold; }
+  });
+
   await t.test('replacing a moved and scaled plush with a real GLB refits and disposes only its previous proxy', async () => {
     reset();
     for (const gift of gifts) { gift.g.visible = false; gift.toy.wrapper.visible = false; }
-    const gift = gifts[0], toy = gift.toy, oldProxy = toy.hitProxy;
+    const gift = gifts.find(item => item.def.toy !== 'splat'), toy = gift.toy, oldProxy = toy.hitProxy;
     toy.wrapper.visible = true; toy.wrapper.position.set(.35, .65, 1.25);
     toy.wrapper.rotation.set(.11, .7, -.08); toy.wrapper.scale.setScalar(.82);
     toy.inner.scale.setScalar(1); toy.body.rotation.set(.04, .13, -.02);

@@ -1,5 +1,5 @@
 {
-  "_readme": "目前玩偶為本機程序建模，尚未使用外部 AI GLB。models 可用禮盒索引0–5指定自包含GLB，例如 {\"3\":{\"url\":\"models/owl.glb\",\"height\":0.5,\"yaw\":0}}。所有模型會嵌入離線HTML；發布前需通過 npm run check:models。工作室與遊戲共用模型。",
+  "_readme": "目前玩偶為本機程序建模。models 支援第一組網格禮盒索引1–5：1雪人、2馴鹿、3毛衣熊、4機器人、5薑餅人；第二組保留內建配色。0/6為樹與企鵝splat，不透過models替換。工作室五款初版角色共用1–5。GLB會嵌入離線HTML，發布前執行npm run check:models。",
   "splat": null,
   "finaleMusic": {
     "url": "audio/christmas-finale-mistletoe.mp3",

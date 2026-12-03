@@ -2,28 +2,28 @@ import * as THREE from 'three';
 import { SplatMesh, dyno } from '@sparkjsdev/spark';
 import { rnd, rr, srand, rbox, mesh, plaidTexture, makeInteractive, interactives, state, easeOutElastic, easeOutBack, canvasTex, roundedRectShape, roundedRectPath } from './util.js';
 import { sfxBurst, sfxSoft } from './audio.js';
-import { createPlush } from './plush.js';
-import { createLegacyPlush } from './legacy-plush.js';
+import { createClassicToy, knitTreeAndPenguin } from './classic-toys.js';
 import { tr, registerTextTexture } from './i18n.js';
 import { loadModelAsset } from './model-assets.js';
 import { Batcher } from './batch.js';
 import { fabricRelief } from './cabin.js';
 
-// The refined six retain their indices. Six original ZIP designs are additional
-// gifts, placed in the open cabin areas without changing furniture collision.
+// First-version toys, as in the original build of this gift: the knitted tree
+// and penguin splat, snowman, reindeer, jumper bear, robot and gingerbread
+// cookie. Boxes 7-12 hold the same six designs in a second colourway.
 export const GIFT_DEFS = [
-  { pos: [1.85, -2.65], size: [0.46, 0.38, 0.42], rot: 0.35, plaid: ['#7c1f1d', '#d8b46a', '#f0e2c4'], ribbon: 0xe8cf93, toy: 'owl', name: '聖誕雪鴞', v: { holiday: true } },
-  { pos: [2.25, -1.2], size: [0.34, 0.3, 0.34], rot: -0.5, plaid: ['#2f4a37', '#b2342b', '#e9d7b0'], ribbon: 0xb3262a, toy: 'bear', name: '圍巾輕鬆熊', v: { accCol: 0x9c3028 } },
-  { pos: [0.72, -2.72], size: [0.38, 0.26, 0.3], rot: 0.9, plaid: ['#c9a24a', '#6e2a1c', '#f5ead2'], ribbon: 0x7a1c1c, toy: 'bunny', name: '經典米菲兔', v: { dress: 0xe8792e } },
-  { pos: [0.08, -1.45], size: [0.3, 0.34, 0.3], rot: -0.2, plaid: ['#e9dcc2', '#9c2a22', '#3b5a40'], ribbon: 0xc9a24a, toy: 'owl', name: '依依的雪鴞', v: {} },
-  { pos: [-0.65, -2.45], size: [0.4, 0.24, 0.34], rot: 0.15, plaid: ['#5b1f2e', '#d9b26a', '#e9d7b0'], ribbon: 0xe0c27c, toy: 'bear', name: '聖誕輕鬆熊', v: { accCol: 0x456348 } },
-  { pos: [1.1, -0.75], size: [0.32, 0.4, 0.32], rot: 1.25, plaid: ['#8a4a26', '#efe0c0', '#2c4a36'], ribbon: 0xa8221f, toy: 'bunny', name: '聖誕米菲兔', v: { dress: 0xb93c32, holiday: true } },
-  { pos: [-1.65, -2.1], size: [0.46, 0.38, 0.42], rot: .35, plaid: ['#7c1f1d', '#d8b46a', '#f0e2c4'], ribbon: 0xe8cf93, toy: 'splat', legacy: true, name: '原作星塵雪鴞' },
-  { pos: [-1.8, -.6], size: [.34, .30, .34], rot: -.5, plaid: ['#2f4a37', '#b2342b', '#e9d7b0'], ribbon: 0xb3262a, toy: 'bear', legacy: true, name: '原作圍巾泰迪熊', v: { fur: 0x8a5a36, light: 0xd9b48a, acc: 'scarf', accCol: 0x9c2420 } },
-  { pos: [-2, 1.2], size: [.38, .26, .30], rot: .9, plaid: ['#c9a24a', '#6e2a1c', '#f5ead2'], ribbon: 0x7a1c1c, toy: 'bunny', legacy: true, name: '原作蝴蝶結垂耳兔', v: { fur: 0xf4efe8, inner: 0xf3b8bf, acc: 'bow', accCol: 0xd9566e } },
-  { pos: [-.55, 1], size: [.30, .34, .30], rot: -.2, plaid: ['#e9dcc2', '#9c2a22', '#3b5a40'], ribbon: 0xc9a24a, toy: 'owl', legacy: true, name: '原作毛絨雪鴞', v: {} },
-  { pos: [1.25, 1.1], size: [.40, .24, .34], rot: .15, plaid: ['#5b1f2e', '#d9b26a', '#e9d7b0'], ribbon: 0xe0c27c, toy: 'bear', legacy: true, name: '原作蝴蝶結泰迪熊', v: { fur: 0xc8955c, light: 0xf0d6b0, acc: 'bow', accCol: 0x2f5a3a } },
-  { pos: [2.45, 2.55], size: [.32, .40, .32], rot: 1.25, plaid: ['#8a4a26', '#efe0c0', '#2c4a36'], ribbon: 0xa8221f, toy: 'bunny', legacy: true, name: '原作圍巾垂耳兔', v: { fur: 0xefe2cc, inner: 0xf0b0a0, acc: 'scarf', accCol: 0xc9a24a } },
+  { pos: [1.85, -2.65], size: [0.46, 0.38, 0.42], rot: 0.35, plaid: ['#7c1f1d', '#d8b46a', '#f0e2c4'], ribbon: 0xe8cf93, toy: 'splat', name: '針織聖誕樹與小企鵝' },
+  { pos: [2.25, -1.2], size: [0.34, 0.3, 0.34], rot: -0.5, plaid: ['#2f4a37', '#b2342b', '#e9d7b0'], ribbon: 0xb3262a, toy: 'snowman', name: '紅圍巾雪人' },
+  { pos: [0.72, -2.72], size: [0.38, 0.26, 0.3], rot: 0.9, plaid: ['#c9a24a', '#6e2a1c', '#f5ead2'], ribbon: 0x7a1c1c, toy: 'reindeer', name: '金鈴小馴鹿' },
+  { pos: [0.08, -1.45], size: [0.3, 0.34, 0.3], rot: -0.2, plaid: ['#e9dcc2', '#9c2a22', '#3b5a40'], ribbon: 0xc9a24a, toy: 'bear', name: '綠毛衣小熊' },
+  { pos: [-0.65, -2.45], size: [0.4, 0.24, 0.34], rot: 0.15, plaid: ['#5b1f2e', '#d9b26a', '#e9d7b0'], ribbon: 0xe0c27c, toy: 'robot', name: '暖光小機器人' },
+  { pos: [1.1, -0.75], size: [0.32, 0.4, 0.32], rot: 1.25, plaid: ['#8a4a26', '#efe0c0', '#2c4a36'], ribbon: 0xa8221f, toy: 'ginger', name: '薑餅小人' },
+  { pos: [-1.65, -2.1], size: [0.46, 0.38, 0.42], rot: .35, plaid: ['#7c1f1d', '#d8b46a', '#f0e2c4'], ribbon: 0xe8cf93, toy: 'splat', name: '針織聖誕樹與綠帽企鵝', v: { penguin: [.14, .42, .44], flipper: [.1, .34, .36], scarf: [.2, .45, .25], hat: [.2, .45, .25] } },
+  { pos: [-1.8, -.6], size: [.34, .30, .34], rot: -.5, plaid: ['#2f4a37', '#b2342b', '#e9d7b0'], ribbon: 0xb3262a, toy: 'snowman', name: '綠圍巾雪人', v: { band: 0x2f5a3a, scarf: '#2f5a3a', scarfStripe: '#e8d6b6' } },
+  { pos: [-2, 1.2], size: [.38, .26, .30], rot: .9, plaid: ['#c9a24a', '#6e2a1c', '#f5ead2'], ribbon: 0x7a1c1c, toy: 'reindeer', name: '紅項圈馴鹿', v: { fur: 0x7a5236, collar: 0xb3262a } },
+  { pos: [-.55, 1], size: [.30, .34, .30], rot: -.2, plaid: ['#e9dcc2', '#9c2a22', '#3b5a40'], ribbon: 0xc9a24a, toy: 'bear', name: '紅毛衣小熊', v: { fur: 0xb07a4e, muzzle: 0xe9cfae, jumper: '#9c2a22', jumperStripe: '#efe2c8' } },
+  { pos: [1.25, 1.1], size: [.40, .24, .34], rot: .15, plaid: ['#5b1f2e', '#d9b26a', '#e9d7b0'], ribbon: 0xe0c27c, toy: 'robot', name: '薄荷小機器人', v: { shell: 0xcfe3da, light: 0xffb25e, eyes: 0x8ff0e6, bulb: 0x7fd0ff } },
+  { pos: [2.45, 2.55], size: [.32, .40, .32], rot: 1.25, plaid: ['#8a4a26', '#efe0c0', '#2c4a36'], ribbon: 0xa8221f, toy: 'ginger', name: '奶油鈕扣薑餅人', v: { dough: 0xc07a3a, buttons: [0x2e6a3a, 0xb8231f, 0xf2e6cf] } },
 ];
 
 export const gifts = [];
@@ -382,10 +382,10 @@ function makeToyWrapper(scene, gift, manifest) {
   toy.floater = fx.floaters[fx.floaters.length - 1];
   const kind = gift.def.toy;
   if (kind === 'splat') {
-    buildSplatToy(toy, manifest);
+    buildSplatToy(toy, manifest, gift.def.v || {});
   } else {
     const glb = manifest.models?.[gift.i];
-    const built = gift.def.legacy ? createLegacyPlush(kind, toy, gift.def.v || {}) : createPlush(kind, toy, gift.def.v || {});
+    const built = createClassicToy(kind, toy, gift.def.v || {});
     body.add(built); toy.mesh = built;
     toy.modelStatus = 'procedural';
     if (glb) toy.modelReady = applyGiftModel(glb, toy, built);
@@ -437,11 +437,11 @@ export async function applyGiftModel(entry, toy, placeholder) {
   }
 }
 
-// ---- Gaussian splat gift: a soft, starry variation of the snowy owl ----
-function buildSplatToy(toy, manifest) {
+// ---- Gaussian splat gift: the knitted tree and penguin of the first version ----
+function buildSplatToy(toy, manifest, variant = {}) {
   const T = dyno.dynoFloat(0);
   const P = dyno.dynoFloat(0); // point-cloud (engineering) mode
-  const opts = manifest.splat ? { url: manifest.splat } : { constructSplats: (s) => knitScene(s) };
+  const opts = manifest.splat ? { url: manifest.splat } : { constructSplats: (s) => knitTreeAndPenguin(s, variant) };
   const splat = new SplatMesh(opts);
   splat.objectModifier = dyno.dynoBlock({ gsplat: dyno.Gsplat }, { gsplat: dyno.Gsplat }, ({ gsplat }) => {
     const d = new dyno.Dyno({
@@ -478,66 +478,8 @@ function buildSplatToy(toy, manifest) {
   toy.body.add(splat);
   toy.splat = splat; toy.splatT = T; toy.splatP = P;
   // invisible hit volume for raycast
-  const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.5, 10), new THREE.MeshBasicMaterial({ visible: false }));
-  hit.position.y = 0.24; toy.body.add(hit);
-}
-
-function knitScene(s) { owlSplats(s); }
-
-// Fluffy snowy-owl plush as Gaussian splats: soft white feathers with dark chevron flecks,
-// a pale facial disc, olive-ringed dark eyes, short beak, folded wings and tiny feet.
-function owlSplats(s) {
-  const c = new THREE.Vector3(), sc = new THREE.Vector3(), q = new THREE.Quaternion(), col = new THREE.Color();
-  const push = (x, y, z, r, rgb, op = 0.95, flat = 1) => { c.set(x, y, z); sc.set(r, r * flat, r); q.setFromEuler(new THREE.Euler(rnd() * 6, rnd() * 6, rnd() * 6)); col.setRGB(rgb[0], rgb[1], rgb[2]); s.pushSplat(c, sc, q, op, col); };
-  const white = (k = 1) => [0.82 * k, 0.81 * k, 0.78 * k];
-  const fleck = (x, y, z) => { // dark chevron spots, denser lower on the body
-    const u = Math.sin(x * 70) * Math.sin(y * 55 + z * 30);
-    return u > 0.94 && y < 0.20;
-  };
-  // body: egg shape with fur fuzz (shell + slight outward jitter)
-  for (let i = 0; i < 28000; i++) {
-    const d = new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize();
-    const fuzz = 1 + Math.pow(rnd(), 3) * 0.08;
-    const x = d.x * 0.17 * fuzz, y = 0.2 + d.y * 0.2 * fuzz * (d.y < 0 ? 0.92 : 1), z = d.z * 0.155 * fuzz;
-    const shade = 0.86 + 0.14 * rnd();
-    push(x, y, z, 0.0075, fleck(x, y, z) ? [0.16, 0.14, 0.13] : white(shade), 0.9);
-  }
-  // facial disc (flattened, a touch warmer)
-  for (let i = 0; i < 6500; i++) {
-    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd());
-    const x = Math.cos(a) * r * 0.12, y = 0.3 + Math.sin(a) * r * 0.105;
-    const z = 0.14 + (1 - r * r) * 0.02;
-    push(x, y, z, 0.006, white(0.95 + 0.05 * rnd()), 0.95, 0.6);
-  }
-  // eyes: narrow olive rings and generous black pupils, matching the plush reference
-  for (const sx of [-1, 1]) {
-    const ex = sx * 0.05, ey = 0.315, ez = 0.163;
-    const disc = (rad, n, rgb, dz, size, dx = 0, dy = 0) => { for (let i = 0; i < n; i++) { const a = rnd() * 6.283, r = Math.sqrt(rnd()) * rad; push(ex + dx + Math.cos(a) * r, ey + dy + Math.sin(a) * r, ez + dz, size, rgb, 1, 0.4); } };
-    disc(0.034, 900, [0.08, 0.06, 0.05], 0.0, 0.0035);
-    disc(0.027, 900, [0.32, 0.31, 0.14], 0.004, 0.0025);
-    disc(0.023, 800, [0.015, 0.018, 0.013], 0.008, 0.0025);
-    disc(0.002, 40, [0.9, 0.9, 0.8], 0.012, 0.0015, -0.008, 0.009);
-  }
-  // beak
-  for (let i = 0; i < 900; i++) { const t = rnd(); const r = (1 - t) * 0.016; const a = rnd() * 6.283; push(Math.cos(a) * r, 0.275 - t * 0.03, 0.17 + t * 0.012 + Math.sin(a) * r * 0.5, 0.003, [0.2, 0.17, 0.15], 1); }
-  // folded wings with darker barring
-  for (const sx of [-1, 1]) for (let i = 0; i < 3600; i++) {
-    const d = new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize();
-    const x = sx * 0.15 + d.x * 0.045, y = 0.17 + d.y * 0.13, z = -0.01 + d.z * 0.1;
-    const bar = Math.sin(y * 90) > 0.75;
-    push(x, y, z, 0.0065, bar ? [0.22, 0.2, 0.19] : white(0.9), 0.92);
-  }
-  // little feathered feet
-  for (const sx of [-1, 1]) for (let i = 0; i < 700; i++) { const a = rnd() * 6.283, r = Math.sqrt(rnd()) * 0.035; push(sx * 0.055 + Math.cos(a) * r, 0.012 + rnd() * 0.02, 0.09 + Math.sin(a) * r, 0.006, white(0.9)); }
-  // Soft crown scallops; snowy owls have a rounded head without ear tufts.
-  for (const [phi, count, step] of [[0.3, 3, 0.8], [0.55, 4, 0.58], [0.8, 5, 0.43]]) {
-    for (let k = 0; k < count; k++) for (let i = 0; i < 100; i++) {
-      const along = rnd() * 2 - 1;
-      const theta = (k - (count - 1) / 2) * step + along * 0.11;
-      const pp = phi + Math.abs(along) * 0.035 + rr(-0.008, 0.008);
-      push(Math.sin(pp) * Math.sin(theta) * 0.174, 0.2 + Math.cos(pp) * 0.208, Math.sin(pp) * Math.cos(theta) * 0.161, 0.0035, [0.055, 0.05, 0.04], 1);
-    }
-  }
+  const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.75, 10), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.y = 0.37; toy.body.add(hit);
 }
 
 export function setToyPointMode(on) {
