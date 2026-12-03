@@ -248,7 +248,7 @@ test('a client observing its partner-started show never automatically replays it
   assert.equal(start.body.acks[0].ok, true);
   await f.coop.client.tick();
   assert.equal(f.coop.client.pending.length, 0, 'the observer only joins the current show');
-  h.advance(44_001);
+  h.advance(72_001);
   await h.tick(owner, seated(ROOFTOP_SEATS[2])); await f.coop.client.tick();
   assert.equal(f.coop.client.pending.length, 0, 'finishing the current show does not enqueue a replay');
   assert.deepEqual(f.coop.client.snapshot.world.fireworks, start.body.world.fireworks);

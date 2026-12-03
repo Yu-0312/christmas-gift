@@ -35,9 +35,9 @@ test('four local audio formats embed exact bytes and clip settings without mutat
   const {publicDir}=await directory(t), mimes={mp3:'audio/mpeg',m4a:'audio/mp4',ogg:'audio/ogg',wav:'audio/wav'};
   for(const [extension,bytes] of Object.entries(fixtures)) {
     const url=`audio/fixture.${extension}`; await writeFile(resolve(publicDir,url),bytes);
-    const original={models:{},finaleMusic:{url,start:12.5,duration:18,volume:.65}};
+    const original={models:{},finaleMusic:{url,start:12.5,startAtShow:28,duration:18,volume:.65}};
     const embedded=await embedFinaleAudio(original,publicDir),expected=`data:${mimes[extension]};base64,${bytes.toString('base64')}`;
-    assert.deepEqual(embedded.finaleMusic,{url:expected,start:12.5,duration:18,volume:.65});
+    assert.deepEqual(embedded.finaleMusic,{url:expected,start:12.5,startAtShow:28,duration:18,volume:.65});
     assert.equal(original.finaleMusic.url,url);
     assert.notEqual(embedded,original);assert.equal((await inspectFinaleAudio(original,publicDir)).mime,mimes[extension]);
     await checkFinaleAudioPackaging(original,publicDir,`<script>const manifest=${JSON.stringify(embedded)}</script>`);
@@ -52,6 +52,8 @@ test('clip defaults and boundaries are explicit; malformed settings fail instead
   const url='audio/fixture.mp3';
   assert.deepEqual(validateFinaleMusic({url}),{url,start:0,duration:18,volume:.65});
   assert.deepEqual(validateFinaleMusic({url,start:0,duration:60,volume:0}),{url,start:0,duration:60,volume:0});
+  for (const startAtShow of [-1, Infinity, NaN, '28', null]) assert.throws(() => validateFinaleMusic({url,startAtShow}), /startAtShow/);
+  assert.equal(validateFinaleMusic({url,startAtShow:0}).startAtShow,0);
   for(const config of [[],false,'audio/a.mp3',{}, {url,start:-1},{url,start:Infinity},{url,start:'0'},{url,duration:0},{url,duration:61},{url,duration:NaN},{url,volume:-.1},{url,volume:1.1},{url,volume:'1'},{url,unknown:true}]) {
     assert.throws(()=>validateFinaleMusic(config),/finaleMusic/);
   }

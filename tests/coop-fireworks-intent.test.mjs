@@ -81,7 +81,7 @@ test('real CoopClient retries a lost reply with one sequence and connected reent
     fetchImpl: async (_url, options) => {
       const body = JSON.parse(options.body); requests.push(body);
       if (requests.length === 1) throw new Error('reply lost');
-      return { ok: true, json: async () => ({ acks: [{ id: 1, ok: true }], world: { fireworks: { id: 'show', startAt: 1000, duration: 44 } } }) };
+      return { ok: true, json: async () => ({ acks: [{ id: 1, ok: true }], world: { fireworks: { id: 'show', startAt: 1000, duration: 72 } } }) };
     },
   });
   t.after(() => client.clear());

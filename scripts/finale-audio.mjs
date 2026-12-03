@@ -11,7 +11,7 @@ const requireAudio = (condition, message) => { if (!condition) fail(message); };
 export function validateFinaleMusic(config) {
   if (config == null) return null;
   requireAudio(typeof config === 'object' && !Array.isArray(config), 'expected an object or null.');
-  requireAudio(Object.keys(config).every(key => ['url', 'start', 'duration', 'volume'].includes(key)), 'only url, start, duration and volume are supported.');
+  requireAudio(Object.keys(config).every(key => ['url', 'start', 'startAtShow', 'duration', 'volume'].includes(key)), 'only url, start, startAtShow, duration and volume are supported.');
   requireAudio(typeof config.url === 'string' && config.url.trim(), 'url must name a local file in public/audio/.');
   let url;
   try { url = decodeURIComponent(config.url.trim()); } catch { fail('url contains invalid percent encoding.'); }
@@ -23,7 +23,10 @@ export function validateFinaleMusic(config) {
   requireAudio(Number.isFinite(start) && start >= 0, 'start must be a finite number of seconds greater than or equal to 0.');
   requireAudio(Number.isFinite(duration) && duration > 0 && duration <= MAX_FINALE_CLIP_SECONDS, `duration must be greater than 0 and at most ${MAX_FINALE_CLIP_SECONDS} seconds.`);
   requireAudio(Number.isFinite(volume) && volume >= 0 && volume <= 1, 'volume must be a finite number between 0 and 1.');
-  return { url, start, duration, volume };
+  if (config.startAtShow !== undefined) {
+    requireAudio(Number.isFinite(config.startAtShow) && config.startAtShow >= 0, 'startAtShow must be a finite number of seconds greater than or equal to 0.');
+  }
+  return { url, start, duration, volume, ...(config.startAtShow !== undefined ? { startAtShow: config.startAtShow } : {}) };
 }
 
 function mp3Signature(bytes) {

@@ -213,6 +213,8 @@ async function init() {
     bloom.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    const viewingSeat = app.seated && roof.seats.find(seat => seat.id === app.seatId);
+    if (viewingSeat) app.placeShowFor?.(viewingSeat);
   }
   app.resize = resize;
   window.addEventListener('resize', resize); resize();
@@ -675,7 +677,9 @@ async function init() {
   };
   app.placeShowFor = seat => {
     const v = WATCH_VIEWS.terrace;
-    spaceFireworks.setPlacement?.(seat.pos.clone().add(watchLook(v, v.elevation, v.distance)), v.yaw, v.elevation);
+    // Keep the wide finale in frame when a tablet is turned upright.
+    const distance = v.distance * Math.max(1, 1.2 / camera.aspect);
+    spaceFireworks.setPlacement?.(seat.pos.clone().add(watchLook(v, v.elevation, distance)), v.yaw, v.elevation);
   };
   const rooftopShow = createRooftopShow({
     fireworks: spaceFireworks,

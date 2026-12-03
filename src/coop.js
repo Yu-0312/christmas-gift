@@ -132,10 +132,10 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
         const other=data.players.find(p=>p.id!==data.selfId&&!p.left);
         const otherSeated=isFireworksSeatPose(other?.pose);
         const outdoorSeated=!!player.seat&&!app.transition&&isFireworksSeatPose(getPose());
-        const live=!!world.fireworks&&data.serverNow<world.fireworks.startAt+(world.fireworks.duration??44)*1000;
+        const live=!!world.fireworks&&data.serverNow<world.fireworks.startAt+(world.fireworks.duration??72)*1000;
         if(!outdoorSeated)pairRequested=false;
         // Observing the partner's show consumes this sitting cycle too. Without
-        // this latch the observer starts another show at the 44-second boundary.
+        // this latch the observer starts another show at the 72-second boundary.
         else if(live)pairRequested=true;
         else if(otherSeated&&!pairRequested)requestPair();
       }

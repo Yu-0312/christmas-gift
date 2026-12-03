@@ -14,19 +14,19 @@ function digest(geometry) {
   return hash.digest('hex');
 }
 
-test('the score has seven distinct chapters and a deliberate final 14 seconds', () => {
+test('the score has seven distinct chapters and a deliberate final 24 seconds', () => {
   const events = SPACE_FIREWORKS_SCORE;
-  assert.equal(SPACE_FIREWORKS_DURATION, 44);
+  assert.equal(SPACE_FIREWORKS_DURATION, 72);
   assert.ok(new Set(events.map(e => e.chapter)).size >= 7);
   assert.ok(new Set(events.map(e => e.kind)).size >= 7);
   assert.equal(new Set(events.map(e => e.id)).size, events.length);
   const signatures = events.map(({ kind, origin, radius, tilt, palette }) => JSON.stringify({ kind, origin, radius, tilt, palette }));
   assert.equal(new Set(signatures).size, events.length, 'no identical burst reused at another time');
-  assert.ok(events.every(e => e.start < 40 && e.start + e.life <= 44 + 1e-6));
-  near(Math.max(...events.map(e => e.start + e.life)), 44);
+  assert.ok(events.every(e => e.start < 68 && e.start + e.life <= 72 + 1e-6));
+  near(Math.max(...events.map(e => e.start + e.life)), 72);
   assert.ok(events.some(e => e.kind === 'heart' && e.start >= 30));
   assert.ok(events.some(e => e.kind === 'star' && e.start >= 36));
-  for (let time = 30; time < 43.9; time += .25) assert.ok(events.some(e => e.start <= time && e.start + e.life > time), `late score is empty at ${time}`);
+  for (let time = 48; time < 71.9; time += .25) assert.ok(events.some(e => e.start <= time && e.start + e.life > time), `late score is empty at ${time}`);
   assert.ok(Object.isFrozen(events) && events.every(Object.isFrozen));
 });
 
@@ -35,7 +35,7 @@ test('one bounded particle buffer contains finite data, fitted static formations
   try {
     assert.equal(scene.children.length, 1); assert.equal(show.group.children.length, 1);
     const points = show.group.children[0], { geometry, material } = points, attr = geometry.attributes;
-    assert.ok(points.isPoints); assert.ok(attr.position.count <= 12000);
+    assert.ok(points.isPoints); assert.ok(attr.position.count <= 24000);
     assert.equal(attr.position.count, show.group.userData.fireworks.particleCount);
     for (const attribute of Object.values(attr)) {
       assert.equal(attribute.count, attr.position.count);
@@ -43,7 +43,7 @@ test('one bounded particle buffer contains finite data, fitted static formations
     }
     for (let i = 0; i < attr.position.count; i++) {
       const birth = attr.aTiming.getX(i), life = attr.aTiming.getY(i);
-      assert.ok(birth >= 0 && birth < 40); assert.ok(life > 0 && birth + life <= 44.00001);
+      assert.ok(birth >= 0 && birth < 68); assert.ok(life > 0 && birth + life <= 72.00001);
       assert.ok(attr.aTiming.getZ(i) > 0, 'drag denominator cannot be zero');
       assert.ok(attr.aStyle.getX(i) > 0 && attr.aStyle.getY(i) < 1);
       assert.ok(Math.abs(attr.position.getX(i) + attr.aFormation.getX(i)) < 42);
@@ -52,11 +52,11 @@ test('one bounded particle buffer contains finite data, fitted static formations
     }
     // Actual birth/lifetime data, not only descriptive chapter timings.
     let peak = 0;
-    for (let time = 0; time < 44; time += .25) {
+    for (let time = 0; time < 72; time += .25) {
       let live = 0;
       for (let i = 0; i < attr.position.count; i++) if (time >= attr.aTiming.getX(i) && time < attr.aTiming.getX(i) + attr.aTiming.getY(i)) live++;
       peak = Math.max(peak, live);
-      if (time >= .75 && time < 43.5) assert.ok(live > 0, `unintended empty interval at ${time}s`);
+      if (time >= .75 && time < 71.5) assert.ok(live > 0, `unintended empty interval at ${time}s`);
     }
     assert.ok(peak > 1000 && peak < 12000);
     assert.equal(points.castShadow, false); assert.equal(points.receiveShadow, false);
@@ -105,13 +105,13 @@ test('moving a running show to another seat preserves time and the full world tr
   }finally{show.dispose();}
 });
 
-test('each aerial burst has a rocket that climbs to its own centre before the burst',()=>{
+test('each aerial burst has a rocket that climbs to its own centre and sheds falling sparks before the burst',()=>{
   const show=create();
   try{
     const attributes=show.group.children[0].geometry.attributes;
     let index=0,rockets=0;
     for(const event of SPACE_FIREWORKS_SCORE){
-      if(event.kind!=='fan'){
+      if(event.kind!=='fan'&&event.kind!=='crackle'){
         const birth=attributes.aTiming.getX(index),flight=event.start-birth,drag=attributes.aTiming.getZ(index);
         const start=new THREE.Vector3().fromBufferAttribute(attributes.position,index);
         const velocity=new THREE.Vector3().fromBufferAttribute(attributes.aVelocity,index);
@@ -120,35 +120,75 @@ test('each aerial burst has a rocket that climbs to its own centre before the bu
         assert.ok(flight>.85&&flight<.95);assert.ok(start.y<event.origin[1]-19);
         assert.ok(arrival.distanceTo(new THREE.Vector3(...event.origin))<.15,'rocket reaches its own burst, including gravity');
         for(let trail=0;trail<14;trail++)assert.ok(attributes.aTiming.getX(index+trail)<event.start);
-        index+=14;rockets++;
+        for(let spark=14;spark<28;spark++){
+          assert.ok(attributes.aTiming.getX(index+spark)<event.start,'sparks are shed during the climb');
+          assert.equal(attributes.aFx.getX(index+spark),-1);
+        }
+        for(let particle=0;particle<28;particle++){
+          const rest=new THREE.Vector3().fromBufferAttribute(attributes.position,index+particle)
+            .add(new THREE.Vector3().fromBufferAttribute(attributes.aFormation,index+particle));
+          assert.ok(rest.distanceTo(new THREE.Vector3(...event.origin))<5e-6,'gentle-mode rockets and sparks rest at their burst centre');
+        }
+        index+=28;rockets++;
       }
       for(let particle=0;particle<event.count;particle++){
         assert.ok(attributes.aTiming.getX(index+particle)>=event.start-1e-5);
-        near(attributes.position.getX(index+particle),event.origin[0]);
+        if(event.kind==='crackle')assert.ok(Math.abs(attributes.position.getX(index+particle)-event.origin[0])<=event.radius+1e-6);
+        else near(attributes.position.getX(index+particle),event.origin[0]);
       }
       index+=event.count;
     }
     assert.equal(index,attributes.position.count);
-    assert.equal(rockets,SPACE_FIREWORKS_SCORE.filter(event=>event.kind!=='fan').length);
+    assert.equal(rockets,SPACE_FIREWORKS_SCORE.filter(event=>event.kind!=='fan'&&event.kind!=='crackle').length);
   }finally{show.dispose();}
 });
 
-test('large gaps of at least 30 seconds seek analytically, complete once at 44 and never loop', () => {
+test('rings and chrysanthemums have one outer shell without a nested inner circle',()=>{
+  const show=create();
+  try{
+    const attributes=show.group.children[0].geometry.attributes;
+    for(const seed of [20261224,42,'shared-room']){
+      show.enter({seed});let index=0;
+      for(const event of SPACE_FIREWORKS_SCORE){
+        if(event.kind!=='fan'&&event.kind!=='crackle')index+=28;
+        let checked=0;
+        for(let particle=0;particle<event.count;particle++){
+          const target=new THREE.Vector3().fromBufferAttribute(attributes.aFormation,index+particle);
+          if(event.kind==='ring'){
+            // Undo the score's tilt and ellipse before measuring the radial band.
+            target.applyAxisAngle(new THREE.Vector3(0,0,1),-event.tilt);
+            const radius=Math.hypot(target.x,target.y/.76)/event.radius;
+            assert.ok(radius>.98499&&radius<1.01501,`${event.id}: one ring, including every star`);checked++;
+          }else if(event.kind==='chrysanthemum'&&Math.abs(event.origin[2]+target.z)<7.5-1e-5){
+            // The front/back safety plane clips some stars in depth. All the
+            // remaining stars must lie on the same thin spherical shell.
+            const radius=target.length()/event.radius;
+            assert.ok(radius>.95499&&radius<1.00001,`${event.id}: no inner pistil shell`);checked++;
+          }
+        }
+        if(event.kind==='ring'||event.kind==='chrysanthemum')assert.ok(checked>event.count*.7,'most of the shell is measured without depth clipping');
+        index+=event.count;
+      }
+    }
+  }finally{show.dispose();}
+});
+
+test('large gaps of at least 30 seconds seek analytically, complete once at 72 and never loop', () => {
   const a = create(), b = create();
   try {
     a.update(100); near(a.elapsed, 0); assert.equal(a.active, false); assert.equal(a.finished, false);
     a.enter({ elapsed: 2.25, seed: 'shared-room' }); a.update(31.5);
     b.enter({ elapsed: 33.75, seed: 'shared-room' });
-    near(a.elapsed, b.elapsed); near(a.progress, 33.75 / 44);
+    near(a.elapsed, b.elapsed); near(a.progress, 33.75 / 72);
     const ap = a.group.children[0], bp = b.group.children[0];
     near(ap.material.uniforms.uTime.value, bp.material.uniforms.uTime.value);
     assert.equal(digest(ap.geometry), digest(bp.geometry));
-    a.update(30); near(a.elapsed, 44); near(a.progress, 1);
+    a.update(40); near(a.elapsed, 72); near(a.progress, 1);
     assert.equal(a.finished, true); assert.equal(a.active, false); assert.equal(a.group.visible, false);
-    a.update(300); near(a.elapsed, 44); assert.equal(a.active, false);
+    a.update(300); near(a.elapsed, 72); assert.equal(a.active, false);
     a.setTime(10); near(a.elapsed, 10); assert.equal(a.active, true, 'explicit seek can rewind a naturally ended performance');
     a.exit({ immediate: true }); a.setTime(2); assert.equal(a.active, false, 'sync cannot resurrect an exited performance');
-    a.enter({ elapsed: 50 }); near(a.elapsed, 44); assert.equal(a.finished, true); assert.equal(a.active, false);
+    a.enter({ elapsed: 80 }); near(a.elapsed, 72); assert.equal(a.finished, true); assert.equal(a.active, false);
   } finally { a.dispose(); b.dispose(); }
 });
 
@@ -163,7 +203,7 @@ test('replays reuse every object and buffer; equal seeds reproduce the score wit
     show.enter({ seed: 42 }); const first = digest(geometry);
     for (let replay = 0; replay < 8; replay++) {
       show.enter({ seed: 42 });
-      for (let frame = 0; frame < 90; frame++) show.update(.5);
+      for (let frame = 0; frame < 150; frame++) show.update(.5);
       assert.equal(show.finished, true); show.exit({ immediate: true });
       assert.equal(show.group.children.length, 1); assert.equal(show.group.children[0], points);
       assert.equal(points.geometry, geometry); assert.equal(points.material, material);
@@ -190,7 +230,7 @@ test('exit has one bounded fade and immediate cleanup does not wait for another 
   } finally { show.dispose(); }
 });
 
-test('reduced motion selects stationary formations, follows the same 44-second score and removes its media listener', () => {
+test('reduced motion selects stationary formations, follows the same 72-second score and removes its media listener', () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia'), listeners = new Set();
   Object.defineProperty(globalThis, 'matchMedia', { configurable: true, value: () => ({
     matches: true, addEventListener(type, callback) { assert.equal(type, 'change'); listeners.add(callback); },
@@ -205,12 +245,40 @@ test('reduced motion selects stationary formations, follows the same 44-second s
     assert.deepEqual(points.geometry.attributes.aFormation.array, formations, 'gentle mode uses fixed formation coordinates');
     for (const callback of listeners) callback({ matches: false }); assert.equal(points.material.uniforms.uReducedMotion.value, false);
     for (const callback of listeners) callback({ matches: true }); assert.equal(points.material.uniforms.uReducedMotion.value, true);
-    show.update(13); assert.equal(show.finished, true); assert.equal(show.active, false);
+    show.update(41); assert.equal(show.finished, true); assert.equal(show.active, false);
     show.dispose(); assert.equal(listeners.size, 0);
   } finally {
     show?.dispose();
     if (previous) Object.defineProperty(globalThis, 'matchMedia', previous); else delete globalThis.matchMedia;
   }
+});
+
+test('the actual gentle-mode shader fades safely for every score lifetime, including short rockets',()=>{
+  const show=create({reducedMotion:true});
+  try{
+    const points=show.group.children[0],source=points.material.vertexShader;
+    // Evaluate the shader's own scalar branch, not a second copy of its formula.
+    const branch=source.match(/if\(uReducedMotion\)(?:\{([^{}]*\benvelope\s*=[^{}]*)\}|(envelope=[^;]*;))/);
+    assert.ok(branch,'gentle-mode alpha branch is available for numeric checking');
+    const evaluate=new Function('age','life','min','max','smoothstep',`let envelope;${(branch[1]||branch[2]).replace(/\bfloat\s+/g,'let ')}return envelope;`);
+    const smoothstep=(start,end,value)=>{
+      assert.ok(Number.isFinite(start)&&Number.isFinite(end)&&start<end,'GLSL smoothstep edges must be finite and increasing');
+      const t=THREE.MathUtils.clamp((value-start)/(end-start),0,1);return t*t*(3-2*t);
+    };
+    const lifetimes=new Set();
+    const style=points.geometry.attributes.aStyle;
+    for(let i=0;i<style.count;i++)lifetimes.add(style.getW(i));
+    assert.ok([...lifetimes].some(life=>life<1),'short launch lifetimes are included');
+    for(const life of lifetimes){
+      let peak=0;
+      for(let frame=0;frame<=40;frame++){
+        const alpha=evaluate(life*frame/40,life,Math.min,Math.max,smoothstep);
+        assert.ok(Number.isFinite(alpha)&&alpha>=0&&alpha<=.480001);peak=Math.max(peak,alpha);
+        if(frame===0||frame===40)near(alpha,0);
+      }
+      assert.ok(peak>.35,'even short gentle-mode launches fade visibly in and out');
+    }
+  }finally{show.dispose();}
 });
 
 test('dispose releases only owned GPU resources once and prevents later resurrection', () => {

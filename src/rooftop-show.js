@@ -1,4 +1,4 @@
-export const ROOFTOP_SHOW_DURATION = 44;
+export const ROOFTOP_SHOW_DURATION = 72;
 
 /**
  * One monotonic wall-clock baseline for frames, HTTP snapshots, and local starts.
@@ -34,7 +34,7 @@ export function createRooftopShowClock(show, now = () => performance.now()) {
  *
  * World visibility and seated viewing are independent. An old, already-ended
  * room event never grants a new watcher a greeting. A watcher must first see
- * that event in progress, then remain eligible when its 44 seconds have elapsed.
+ * that event in progress, then remain eligible when its 72 seconds have elapsed.
  *
  * fireworks: enter({elapsed}), setTime(elapsed) (preferred) or update(dt),
  * exit({immediate:true}). Exit must clear particles without needing more updates.
@@ -155,7 +155,7 @@ export function createRooftopShow({ fireworks, finale, onFinish, soundtrack } = 
     update(dt) {
       if (disposed || !event || !Number.isFinite(dt) || dt < 0) return;
       const elapsed = event.elapsed + dt;
-      // Addition such as 20 + 23.999 + .001 can land one ULP below 44.
+      // Addition such as 20 + 23.999 + .001 can land one ULP below 72.
       // Absorb arithmetic round-off only, not a visible fraction of a second.
       event.elapsed = Math.abs(elapsed - ROOFTOP_SHOW_DURATION) <= Number.EPSILON * ROOFTOP_SHOW_DURATION * 16
         ? ROOFTOP_SHOW_DURATION : elapsed;

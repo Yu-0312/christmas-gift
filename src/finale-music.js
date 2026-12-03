@@ -3,6 +3,7 @@
 export function createFinaleMusic({ clip, getContext, getOutput, fetcher = (...args) => fetch(...args),
   page = typeof document === 'undefined' ? null : document, now = () => performance.now(), acquireFocus = () => () => {} } = {}) {
   const configured = !!clip && typeof clip.url === 'string' && clip.url.length > 0;
+  const startAtShow = Number.isFinite(clip?.startAtShow) ? Math.max(0, clip.startAtShow) : 0;
   let buffer = null, loading = null, current = null, generation = 0, disposed = false, playedId = null;
   let timeline = null;
 
@@ -106,7 +107,7 @@ export function createFinaleMusic({ clip, getContext, getOutput, fetcher = (...a
     if (!timeline || timeline.id !== id) {
       stop();
       // Only an in-progress display can start or resume a listening session.
-      // Its existing source is then allowed to finish beyond the 44s fireworks.
+      // Its existing source is then allowed to finish beyond the fireworks.
       if (!playing) return false;
       timeline = { id, elapsed, stamp: now() };
       playedId = null;
@@ -115,8 +116,11 @@ export function createFinaleMusic({ clip, getContext, getOutput, fetcher = (...a
       timeline.stamp = now();
     }
     if (playedId === id) return true;
+    // Track the shared show before the song's cue, without claiming audio focus
+    // or scheduling a source that could survive leaving the seat or room.
+    if (timeline.elapsed < startAtShow) return true;
     const session = timeline;
-    void play(id, { getElapsed: () => session.elapsed + Math.max(0, now() - session.stamp) / 1000 });
+    void play(id, { getElapsed: () => session.elapsed - startAtShow + Math.max(0, now() - session.stamp) / 1000 });
     return true;
   }
 

@@ -13,7 +13,7 @@ const ZONES = new Set(['cabin', 'roof', 'planet', 'space', 'transit']);
 // Keep this renderer-free contract aligned with src/roof.js via geometry tests.
 export const ROOF_BOUNDS = { x0: -21.4, x1: 19.4, z0: -3.95, z1: 12.9, floorY: 7.66 };
 export const FIREWORKS_SEAT = FIREWORKS_SEATS.find(seat => seat.id === 'terrace-right').position;
-export const FIREWORKS_DURATION = 44; // Seconds; startAt and serverNow use Unix milliseconds.
+export const FIREWORKS_DURATION = 72; // Seconds; startAt and serverNow use Unix milliseconds.
 const COMMANDS = new Set(['open', 'hold', 'drop', 'zero', 'quest', 'resetGifts', 'resetQuest', 'fireworks']);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const vector = (value, length) => Array.isArray(value) && value.length === length && value.every(Number.isFinite);

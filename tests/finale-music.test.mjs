@@ -4,13 +4,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createFinaleMusic } from '../src/finale-music.js';
-import { createRooftopShow, createRooftopShowClock } from '../src/rooftop-show.js';
+import { createRooftopShow, createRooftopShowClock, ROOFTOP_SHOW_DURATION } from '../src/rooftop-show.js';
 
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
 const response = () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
 const songDuration = 52 + 1 / 3;
 const songClip = { url: '/test-fixture-only.mp3', start: 190, duration: songDuration, volume: .85 };
+const delayedClip = { ...songClip, startAtShow: 28 };
 const closeTo = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} should equal ${expected}`);
 
 class Page extends EventTarget {
@@ -78,22 +79,31 @@ function withShow(f) {
   });
   return { show, finishes, visual };
 }
-const shared = (id = 'room:event-1', startAt = 1_000_000) => ({ id, startAt, duration: 44 });
+const shared = (id = 'room:event-1', startAt = 1_000_000) => ({ id, startAt, duration: ROOFTOP_SHOW_DURATION });
 
-test('the real show starts its song immediately, reveals the greeting at 44 seconds and keeps the remaining tail', async t => {
-  const f = fixture(t, { clip: songClip, bufferDuration: 300 }), { show, finishes, visual } = withShow(f); await f.music.preload();
+test('the 72-second show cues Mistletoe at 28 seconds and keeps its tail behind the final greeting', async t => {
+  const focus = [];
+  const f = fixture(t, { clip: delayedClip, bufferDuration: 300, acquireFocus: () => { focus.push(true); return () => focus.push(false); } });
+  const { show, finishes, visual } = withShow(f); await f.music.preload();
   show.setVisible(true); const id = show.startLocal();
+  await flush(); assert.equal(f.sources.length, 0); assert.deepEqual(focus, []);
+  assert.equal(f.music.state.playedId, null, 'preloading cannot consume the pending cue');
+  show.update(27.999); await flush(); assert.equal(f.sources.length, 0); assert.deepEqual(focus, []);
+  show.update(.001);
   await flush(); assert.deepEqual(f.sources[0].starts, [[100, 190, songDuration]]);
+  assert.deepEqual(focus, [true]);
   show.update(43.999); await flush(); assert.equal(finishes.length, 0); assert.equal(visual.greeting, false);
   show.update(.001); assert.equal(finishes.length, 1); assert.equal(visual.greeting, true);
   assert.deepEqual(f.events.filter(([kind]) => ['greeting-show', 'finish', 'audio-start'].includes(kind)).map(([kind]) => kind), ['audio-start', 'greeting-show', 'finish']);
-  assert.deepEqual(f.sources[0].stops, [], '44 seconds does not truncate the song');
+  assert.deepEqual(f.sources[0].stops, [], 'the 72-second greeting does not truncate the song');
   show.update(songDuration - 44); assert.equal(f.sources.length, 1);
-  closeTo(show.state.timelineElapsed, songDuration);
+  closeTo(show.state.timelineElapsed, delayedClip.startAtShow + songDuration);
   f.sources[0].onended(); assert.equal(f.music.state.playing, false);
+  assert.deepEqual(focus, [true, false]);
   show.update(100); show.watch(); show.setVisible(true); await flush(); assert.equal(finishes.length, 1);
   assert.equal(await f.music.play(id), false); assert.equal(f.sources.length, 1);
   const next = show.startLocal(); assert.notEqual(next, id); await flush();
+  assert.equal(f.sources.length, 1); show.update(28); await flush();
   assert.equal(f.sources.length, 2); assert.deepEqual(f.sources[1].starts, [[100, 190, songDuration]]);
   show.update(43.999); assert.equal(finishes.length, 1);
   show.update(.001); assert.equal(finishes.length, 2);
@@ -103,26 +113,117 @@ test('standing and already-ended late joins cannot play; a seated in-progress ar
   for (const mode of ['standing', 'late-watch-first', 'late-watch-after', 'in-progress']) {
     const f = fixture(t, { clip: songClip, bufferDuration: 300 }), { show, finishes } = withShow(f); await f.music.preload(); show.setVisible(true);
     if (mode === 'late-watch-first' || mode === 'in-progress') show.watch();
-    show.sync(shared(), mode.startsWith('late') ? 1_044_000 : 1_030_000);
+    show.sync(shared(), mode.startsWith('late') ? 1_072_000 : 1_030_000);
     if (mode === 'late-watch-after') show.watch();
     await flush();
     if (mode === 'in-progress') {
       assert.equal(f.sources.length, 1); assert.equal(f.sources[0].starts[0][1], 220); closeTo(f.sources[0].starts[0][2], songDuration - 30);
-      show.update(13.999); assert.equal(finishes.length, 0); show.update(.001);
+      show.update(41.999); assert.equal(finishes.length, 0); show.update(.001);
     }
     else show.update(100);
-    if (mode === 'in-progress') { assert.equal(finishes.length, 1); show.sync(shared(), 1_050_000); assert.equal(finishes.length, 1); assert.equal(f.sources.length, 1); }
+    if (mode === 'in-progress') { assert.equal(finishes.length, 1); show.sync(shared(), 1_078_000); assert.equal(finishes.length, 1); assert.equal(f.sources.length, 1); }
     else { assert.equal(finishes.length, 0); assert.equal(f.sources.length, 0); }
     show.exit();
   }
 });
 
+test('delayed shared arrivals use the show cue rather than skipping 28 seconds of the song', async t => {
+  for (const phase of [12, 27, 28, 40, 71, 72, 78]) {
+    const f = fixture(t, { clip: delayedClip, bufferDuration: 300 }), { show } = withShow(f);
+    await f.music.preload(); show.setVisible(true); show.watch();
+    show.sync(shared(), 1_000_000 + phase * 1000); await flush();
+    if (phase < 28) {
+      assert.equal(f.sources.length, 0); show.update(28 - phase); await flush();
+      assert.deepEqual(f.sources[0].starts, [[100, songClip.start, songDuration]]);
+    } else if (phase < ROOFTOP_SHOW_DURATION) {
+      assert.equal(f.sources.length, 1);
+      assert.deepEqual(f.sources[0].starts, [[100, songClip.start + phase - 28, songDuration - (phase - 28)]]);
+    } else assert.equal(f.sources.length, 0, 'a late post-show watcher cannot claim the greeting or its music');
+  }
+});
+
+test('delayed music resumes from the shared clock after backgrounding before or after the cue', async t => {
+  for (const [hiddenAt, returnAt] of [[10, 27], [10, 28], [10, 50], [10, 73], [35, 50], [35, 73]]) {
+    let milliseconds = 0;
+    const focus = [];
+    const f = fixture(t, { clip: delayedClip, bufferDuration: 300, now: () => milliseconds,
+      acquireFocus: () => { focus.push(true); return () => focus.push(false); } });
+    const { show } = withShow(f), clock = createRooftopShowClock(show, () => milliseconds);
+    await f.music.preload(); show.setVisible(true); clock.startLocal();
+    milliseconds = hiddenAt * 1000; clock.advance(); await flush();
+    const previousSources = f.sources.length;
+    assert.equal(previousSources, hiddenAt >= 28 ? 1 : 0);
+    f.page.setHidden(true); assert.equal(f.music.state.playing, false);
+    assert.deepEqual(focus, hiddenAt >= 28 ? [true, false] : []);
+    milliseconds = returnAt * 1000; f.context.currentTime = 100 + returnAt;
+    f.page.setHidden(false); clock.advance(); await flush();
+    if (returnAt >= 28 && returnAt < ROOFTOP_SHOW_DURATION) {
+      assert.equal(f.sources.length, previousSources + 1);
+      assert.deepEqual(f.sources.at(-1).starts, [[100 + returnAt, songClip.start + returnAt - 28, songDuration - (returnAt - 28)]]);
+    } else {
+      assert.equal(f.sources.length, previousSources, `${hiddenAt}s → ${returnAt}s cannot start audio`);
+      assert.equal(f.music.state.playing, false);
+    }
+  }
+});
+
+test('leaving before the cue cannot leave scheduled music or duck the music box', async t => {
+  for (const action of ['unwatch', 'hidden', 'null-snapshot', 'exit', 'dispose', 'page-hidden']) {
+    const focus = [];
+    const f = fixture(t, { clip: delayedClip, bufferDuration: 300,
+      acquireFocus: () => { focus.push(true); return () => focus.push(false); } });
+    const { show } = withShow(f);
+    await f.music.preload(); show.setVisible(true); show.startLocal(); show.update(27); await flush();
+    assert.equal(f.fetchCount, 1); assert.equal(f.sources.length, 0);
+    if (action === 'hidden') show.setVisible(false);
+    else if (action === 'null-snapshot') show.sync(null, 1_027_000);
+    else if (action === 'page-hidden') f.page.setHidden(true);
+    else show[action]();
+    show.update(60); await flush();
+    assert.equal(f.sources.length, 0, action); assert.deepEqual(focus, [], action);
+  }
+});
+
+test('delayed pending loading and resume use the latest clip phase, including the greeting tail', async t => {
+  for (const phase of [40, 74, 28 + songDuration, 28 + songDuration + 1]) {
+    let milliseconds = 0;
+    const loading = deferred(), resume = deferred();
+    const f = fixture(t, { clip: delayedClip, bufferDuration: 300, now: () => milliseconds,
+      fetcher: () => loading.promise, contextState: 'suspended', resume: () => resume.promise });
+    const { show } = withShow(f); show.setVisible(true); show.startLocal();
+    void f.music.preload(); await flush();
+    show.update(28); await flush(); loading.resolve(response()); await flush();
+    assert.equal(f.resumeCount, 1); assert.equal(f.sources.length, 0);
+    show.update(phase - 29); milliseconds = 1000; resume.resolve(); await flush();
+    const clipPhase = phase - 28;
+    assert.equal(f.fetchCount, 1); assert.equal(f.decodeCount, 1);
+    if (clipPhase < songDuration) {
+      assert.equal(f.sources.length, 1); closeTo(f.sources[0].starts[0][1], songClip.start + clipPhase);
+      closeTo(f.sources[0].starts[0][2], songDuration - clipPhase);
+    } else assert.equal(f.sources.length, 0, 'a load past the delayed song end cannot start stale audio');
+  }
+});
+
+test('standing and resitting a delayed show resumes the clip phase and releases the old focus', async t => {
+  const focus = [];
+  const f = fixture(t, { clip: delayedClip, bufferDuration: 300,
+    acquireFocus: () => { const id = f.sources.length; focus.push(['take', id]); return () => focus.push(['release', id]); } });
+  const { show } = withShow(f); show.setVisible(true); const id = show.startLocal();
+  show.update(28); await flush(); const first = f.sources[0], firstEnd = first.onended;
+  show.update(7); show.unwatch(); show.update(5); show.watch(); await flush();
+  assert.equal(show.state.id, id); assert.deepEqual(first.stops, [100.3]); assert.equal(f.sources.length, 2);
+  assert.deepEqual(f.sources[1].starts, [[100, songClip.start + 12, songDuration - 12]]);
+  firstEnd(); assert.equal(f.music.state.playing, true);
+  assert.deepEqual(focus, [['take', 1], ['take', 2], ['release', 1]]);
+  show.update(32); assert.equal(show.state.greetingVisible, true); await flush(); assert.equal(f.sources.length, 2);
+});
+
 test('leaving stops the song before or after the greeting and sitting after an old ending cannot restart it', async t => {
   const f = fixture(t, { clip: songClip, bufferDuration: 300 }), { show, finishes } = withShow(f); await f.music.preload();
-  show.setVisible(true); show.startLocal(); await flush(); show.update(43); show.unwatch(); show.update(1);
+  show.setVisible(true); show.startLocal(); await flush(); show.update(71); show.unwatch(); show.update(1);
   assert.equal(finishes.length, 0); assert.deepEqual(f.sources[0].stops, [100.3]);
   show.watch(); await flush(); assert.equal(f.sources.length, 1);
-  show.startLocal(); await flush(); show.update(44); assert.equal(finishes.length, 1);
+  show.startLocal(); await flush(); show.update(72); assert.equal(finishes.length, 1);
   f.context.currentTime = 104; show.unwatch();
   assert.deepEqual(f.sources[1].stops, [104.3]);
   assert.equal(f.music.state.playing, false);
@@ -157,7 +258,7 @@ test('shared master mute changes audibility without stopping, seeking, or restar
 
 test('visibilitychange stops playback and returning after an ended show does not resume its tail', async t => {
   const f = fixture(t, { clip: songClip, bufferDuration: 300 }), { show } = withShow(f); await f.music.preload();
-  show.setVisible(true); show.startLocal(); await flush(); show.update(43); f.page.setHidden(true); show.update(1);
+  show.setVisible(true); show.startLocal(); await flush(); show.update(71); f.page.setHidden(true); show.update(1);
   assert.deepEqual(f.sources[0].stops, [100]); assert.equal(f.music.state.playing, false);
   f.page.setHidden(false); show.update(1); await flush(); assert.equal(f.sources.length, 1);
   show.startLocal(); await flush(); assert.equal(f.sources.length, 2);
@@ -166,7 +267,7 @@ test('visibilitychange stops playback and returning after an ended show does not
   f.page.setHidden(false); assert.equal(f.sources.length, 2);
 });
 
-for (const returnAt of [45, 30]) test(`host frame returning from background at ${returnAt}s uses the current show phase before starting music`, async t => {
+for (const returnAt of [73, 30]) test(`host frame returning from background at ${returnAt}s uses the current show phase before starting music`, async t => {
   // Exercise the two actual host render-stage calls. Copying their intended
   // order into this test would let a later main.js regression pass unnoticed.
   const source = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
@@ -194,7 +295,7 @@ for (const returnAt of [45, 30]) test(`host frame returning from background at $
   milliseconds = returnAt * 1000; f.context.currentTime = 100 + returnAt;
   f.page.setHidden(false); hostFrame(); await flush();
   closeTo(show.state.timelineElapsed, returnAt);
-  if (returnAt >= 44) {
+  if (returnAt >= ROOFTOP_SHOW_DURATION) {
     assert.equal(show.state.finished, true); assert.equal(finishes.length, 1);
     assert.equal(f.sources.length, 1, 'an ended display must not allocate a fresh source for the remaining song tail');
     assert.equal(f.music.state.playing, false);
@@ -351,7 +452,7 @@ test('pending synchronized playback consumes the latest phase without duplicate 
   const loading = deferred(), resume = deferred();
   const f = fixture(t, { clip: songClip, bufferDuration: 300, now: () => now,
     fetcher: () => loading.promise, contextState: 'suspended', resume: () => resume.promise });
-  const sync = elapsed => f.music.sync({ id: 'shared', elapsed, eligible: true, playing: elapsed < 44 });
+  const sync = elapsed => f.music.sync({ id: 'shared', elapsed, eligible: true, playing: elapsed < ROOFTOP_SHOW_DURATION });
   assert.equal(sync(10), true); await flush();
   now = 2_000; sync(14); sync(14); loading.resolve(response()); await flush();
   assert.equal(f.resumeCount, 1); assert.equal(f.sources.length, 0);
@@ -362,11 +463,11 @@ test('pending synchronized playback consumes the latest phase without duplicate 
   assert.equal(f.sources.length, 1); assert.deepEqual(f.sources[0].stops, []);
 });
 
-test('a seated pending load may join the song tail, but a load past the clip end never starts', async t => {
+test('an immediate song can finish loading mid-show, but a load past its clip end never starts', async t => {
   for (const phase of [45, songDuration, songDuration + 1]) {
     const loading = deferred(), f = fixture(t, { clip: songClip, bufferDuration: 300, fetcher: () => loading.promise });
     const { show, finishes } = withShow(f); show.setVisible(true); show.startLocal(); await flush();
-    show.update(phase); assert.equal(finishes.length, 1);
+    show.update(phase); assert.equal(finishes.length, 0);
     loading.resolve(response()); await flush();
     if (phase < songDuration) {
       assert.equal(f.sources.length, 1); assert.equal(f.sources[0].starts[0][1], 235);

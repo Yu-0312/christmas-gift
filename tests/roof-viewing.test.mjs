@@ -38,7 +38,7 @@ test('actual host frame hides an ongoing show inside and resumes its current pha
   const app = { started: true, atRose: false, transition: null }, player = { level: 1 }, state = { outside: false };
   const camera = { position: { x: DOME.x, y: 9.32, z: DOME.z } };
   const update = seconds => { now = seconds * 1000; frame(show, clock, app, player, state, camera, DOME, isOutsideGreenhouse); };
-  update(0); clock.sync({ id: 'outdoor-shared', startAt: 1000, duration: 44 }, 6000);
+  update(0); clock.sync({ id: 'outdoor-shared', startAt: 1000, duration: 72 }, 6000);
   assert.equal(rendered, false); assert.equal(show.state.visible, false);
   update(4); assert.deepEqual(entries, []);
   camera.position = { x: 10.5, y: 9.32, z: -2.85 }; update(5);

@@ -4,6 +4,7 @@
   "finaleMusic": {
     "url": "audio/christmas-finale-mistletoe.mp3",
     "start": 0,
+    "startAtShow": 28,
     "duration": 52.962698412698415,
     "volume": 0.85
   },

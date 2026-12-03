@@ -83,7 +83,7 @@ test('simultaneous starts use one CAS-selected show and never move the other vis
   for (const r of [left, right]) { assert.equal(r.status, 200); assert.equal(r.body.acks[0].ok, true); }
   const show = left.body.world.fireworks;
   assert.deepEqual(right.body.world.fireworks, show);
-  assert.equal(show.startAt, h.time); assert.equal(show.duration, 44); assert.equal(typeof show.id, 'string');
+  assert.equal(show.startAt, h.time); assert.equal(show.duration, 72); assert.equal(typeof show.id, 'string');
   const outside = { ...defaultPose(), zone: 'space', position: [20, 10, 4] };
   await h.tick(b, outside);
   const again = await h.tick(a, seated(), [command(2)]);
@@ -92,7 +92,7 @@ test('simultaneous starts use one CAS-selected show and never move the other vis
   assert.equal(again.body.world.quest.stage, 'meet-fox', 'fireworks do not advance the planet story');
 });
 
-test('idempotent retries never restart a show, even after its 44-second lifetime', async () => {
+test('idempotent retries never restart a show, even after its 72-second lifetime', async () => {
   const h = harness(), a = await h.createPair();
   const first = await h.tick(a, seated(), [command(1)]), show = first.body.world.fireworks;
   h.advance(5_000);
@@ -111,13 +111,13 @@ test('server wall clock defines duration and replay boundary; elapsed time is no
   const started = await h.tick(a, seated(), [command(1)]), show = started.body.world.fireworks;
   h.advance(FIREWORKS_DURATION * 1000 - 1);
   const before = await h.tick(a, seated(), [command(2)]);
-  assert.equal(before.body.serverNow, show.startAt + 43_999); assert.deepEqual(before.body.world.fireworks, show);
+  assert.equal(before.body.serverNow, show.startAt + 71_999); assert.deepEqual(before.body.world.fireworks, show);
   h.advance(1); await h.ready();
   const boundary = await h.tick(a, seated(), [command(3)]);
   assert.notEqual(boundary.body.world.fireworks.id, show.id);
-  assert.equal(boundary.body.world.fireworks.startAt, show.startAt + 44_000);
-  assert.equal(boundary.body.world.fireworks.duration, 44);
-  h.advance(44_001);
+  assert.equal(boundary.body.world.fireworks.startAt, show.startAt + 72_000);
+  assert.equal(boundary.body.world.fireworks.duration, 72);
+  h.advance(72_001);
   const observed = await h.tick(a, seated());
   assert.deepEqual(observed.body.world.fireworks, boundary.body.world.fireworks, 'polling only observes: no automatic replay');
   assert.equal(observed.body.serverNow, h.time);
@@ -165,7 +165,7 @@ test('a new shared show waits for a present active seated partner, while an exis
   const started = await request(); assert.equal(started.body.acks[0].ok, true);
   await h.tick(b, defaultPose());
   assert.deepEqual((await request()).body.world.fireworks, started.body.world.fireworks, 'a standing partner does not abort a show already running');
-  h.advance(44_000);
+  h.advance(72_000);
   assert.equal((await request()).body.acks[0].error, 'waiting_partner');
   await h.tick(b, seated({ position: [...ROOFTOP_SEATS[2].position] }));
   h.advance(25_000);

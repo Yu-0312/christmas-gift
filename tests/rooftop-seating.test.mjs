@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Player } from '../src/player.js';
 import { colliders, easeInOut } from '../src/util.js';
 import { ROOFTOP_SEATS, FIREWORKS_SEATS } from '../src/roof-layout.js';
+import { createSpaceFireworks } from '../src/fireworks.js';
 
 // Run the production callbacks with real Three.js camera math and Player;
 // only presentation, room transport and audio boundaries are replaced.
@@ -90,6 +91,33 @@ test('each outdoor seat uses its canonical camera endpoint and local constellati
     assert.ok(f.player.seat.distanceTo(seat.pos) < 1e-10);
     assert.deepEqual(f.calls.slice(before).map(([kind]) => kind), ['preload', 'advance', 'watch', 'local']);
     f.app.standUp(); assert.equal(f.app.seatId, null); assert.equal(f.player.seat, null);
+  }
+});
+
+test('upright tablet and phone views keep the expanded fireworks within the seated camera', t => {
+  const f = fixture(t), seat = f.roof.seats.find(item => item.id === 'terrace-right');
+  const show = createSpaceFireworks({ scene: new THREE.Scene(), anchor: new THREE.Vector3() });
+  t.after(() => show.dispose());
+  const a = show.group.children[0].geometry.attributes;
+  f.approach(seat); f.app.sitBeside(seat); f.finish();
+  for (const aspect of [16 / 9, 4 / 3, 3 / 4, 9 / 16]) {
+    f.camera.aspect = aspect; f.camera.updateProjectionMatrix(); f.camera.updateMatrixWorld(true);
+    const callsBefore = f.calls.length;
+    f.app.placeShowFor(seat);
+    const p = f.placements.at(-1);
+    show.setPlacement(p.position, p.yaw, p.tilt); show.group.updateMatrixWorld(true);
+    for (let i = 0; i < a.position.count; i++) {
+      const life = a.aTiming.getY(i), drag = a.aTiming.getZ(i), gravity = a.aTiming.getW(i);
+      for (const fraction of [.15, .35, .55, .7]) {
+        const age = life * fraction, travel = (1 - Math.exp(-drag * age)) / drag;
+        const point = new THREE.Vector3().fromBufferAttribute(a.position, i)
+          .addScaledVector(new THREE.Vector3().fromBufferAttribute(a.aVelocity, i), travel);
+        point.y += .5 * gravity * age * age;
+        point.applyMatrix4(show.group.matrixWorld).project(f.camera);
+        assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1, `particle ${i} at ${aspect} remains in frame`);
+      }
+    }
+    assert.equal(f.calls.length, callsBefore, 'reframing does not start, stop or replay the show');
   }
 });
 
