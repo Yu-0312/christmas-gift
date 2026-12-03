@@ -6,12 +6,13 @@ import { Script } from 'node:vm';
 import { inspectManifestModels } from './model-assets.mjs';
 import { inspectFinaleAudio } from './finale-audio.mjs';
 import { inspectMusicBoxAudio } from './music-box-assets.mjs';
+import { checkTreePhotoPackaging } from './tree-photo-assets.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const offlineFiles = ['開始遊玩.html', '角色工作室.html'];
 const earthFiles = ['day', 'night', 'bump_roughness_clouds'].map(name => `textures/earth/earth_${name}_4096.jpg`);
 const fontFile = 'fonts/GreatVibes-Regular.ttf';
-const targetResource = /(?:^|\/)(?:textures\/earth(?:\/|$)|fonts\/GreatVibes[^/]*|audio(?:\/|$))/i;
+const targetResource = /(?:^|\/)(?:textures\/earth(?:\/|$)|fonts\/GreatVibes[^/]*|audio(?:\/|$)|photos(?:\/|$))/i;
 const escapeRE = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const withoutComments = html => html.replace(/<!--[\s\S]*?-->/g, '');
 const attributes = tag => new Map([...tag.matchAll(/([^\s=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)]
@@ -128,6 +129,7 @@ async function main() {
   const manifest=JSON.parse(await readFile(resolve(root,'public/assets.json'),'utf8'));
   await checkFinaleAudioPackaging(manifest, resolve(root, 'public'), game);
   await checkMusicBoxAudioPackaging(manifest, resolve(root, 'public'), game);
+  await checkTreePhotoPackaging(resolve(root, 'public'), game);
   const models=await inspectManifestModels(manifest,resolve(root,'public'));
   assert(models.errors.length===0,`Declared model assets are not portable: ${models.errors.map(x=>x.key+': '+x.message).join('; ')}`);
   for(const {bytes,path} of models.valid)for(const name of offlineFiles){

@@ -4,6 +4,14 @@
 
 一艘可以漫步、拆禮物、抱玩偶與飛向 B-612 的聖誕飛船。針織聖誕樹與企鵝、雪人、馴鹿、毛衣小熊、小機器人和薑餅人，以及星球上的小王子與狐狸，陪妳探索；藏在旅程裡的小驚喜，留給妳親手發現。
 
+## 頂樓的照片聖誕樹
+
+v2.2.0 在原本頂樓樹的位置加入香檳金、深綠與酒紅飾物組成的星光樹，五張照片放在金色相框裡。走近後點樹或「讓星光散開」可以展開／收攏；點相框或「翻開照片」可完整查看照片，以左右鍵或按鈕換張，按 Esc 關閉後繼續漫步。相簿與樹的展開效果屬於個人觀看，不會移動同行者或中斷對方的探索。
+
+照片保持完整比例並嵌入離線遊戲，不需攝影機、外部圖片服務或另外上傳照片。戶外座位、雙人入座煙火、三首歌單及十二份玩偶禮物沿用原有玩法。
+
+視覺與互動概念參考 [Blue-berry1120 / Christmas-luxury-tree](https://github.com/Blue-berry1120/Christmas-luxury-tree)，使用本專案的 Three.js 場景重新實作，保留原本頂樓的尺寸與通行路線。
+
 ## 兩個人，在不同地方一起玩
 
 雙人連線提供可選擇的男孩／女孩布偶角色。兩人各自用桌面瀏覽器開啟 [線上雙人入口](https://christmas-gift-together.lunarpelican33.chatgpt.site)，就能從不同地點加入同一間房間。網站的發佈與實際驗證範圍見 [發佈驗證紀錄](VALIDATION.md)。
@@ -44,9 +52,9 @@ v2.1.1 整合 Claude 的遊玩修正，保留 v2.1 人物與選角畫面。船�
 
 ### 從 GitHub 下載與分享
 
-原始碼與遊玩成品存放於公開儲存庫：[Yu-0312/christmas-gift](https://github.com/Yu-0312/christmas-gift)。任何人都能開啟與下載，不需要 GitHub 帳號。選擇 **Code → Download ZIP**，或前往 [Releases 下載完整成品](https://github.com/Yu-0312/christmas-gift/releases/latest)，再依上面的步驟完整解壓。
+原始碼與遊玩成品存放於私人儲存庫：[Yu-0312/christmas-gift](https://github.com/Yu-0312/christmas-gift)。需登入有存取權的 GitHub 帳號才能查看與下載。選擇 **Code → Download ZIP**，或前往 [Releases 下載完整成品](https://github.com/Yu-0312/christmas-gift/releases/latest)，再依上面的步驟完整解壓。
 
-可以直接分享儲存庫網址或下載的 ZIP。收到 ZIP 的人解壓後即可在自己的電腦遊玩。
+可將下載好的 ZIP 直接交給收件人；收到 ZIP 的人解壓後即可在自己的電腦遊玩，不需要 GitHub 帳號。ZIP 包含這五張照片，請只交給希望分享的人。
 
 ## 給依依的小提示
 

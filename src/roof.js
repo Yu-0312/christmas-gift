@@ -2,23 +2,24 @@ import * as THREE from 'three';
 import { Batcher } from './batch.js';
 import { DOME, HULL, antennaDishGeometry } from './ship.js';
 import { buildBoy } from './boy.js';
-import { M, candyCane } from './cabin.js';
-import { buildWinterPlanting, buildWinterFir } from './roof-botany.js';
+import { M } from './cabin.js';
+import { buildWinterPlanting } from './roof-botany.js';
+import { buildLuxuryMemoryTree } from './luxury-memory-tree.js';
 import { buildRoofTerrace } from './roof-terrace.js';
 import { FIREWORKS_SEATS } from './roof-layout.js';
 import { tr } from './i18n.js';
 import {
   srand, canvasTex, noiseSpeckle, rbox, mesh, makeInteractive, addBoxCollider, addCircleCollider,
-  collisionLevel, starShape, starFlareTexture, textTexture, knitTexture,
+  collisionLevel, starShape, textTexture, knitTexture,
 } from './util.js';
-import { sfxBell, sfxSoft } from './audio.js';
+import { sfxSoft } from './audio.js';
 
 // Walkable rooftop greenhouse under the amber glass dome on the ship's spine.
 export const ROOF = {
   spawn: new THREE.Vector3(DOME.x - 9.4, 0, DOME.z), spawnYaw: -Math.PI / 2, // facing +x toward the tree
 };
 
-export function buildRoof(scene, fx) {
+export function buildRoof(scene, fx, treeOptions = {}) {
   srand(5150);
   const FY = DOME.floorY, cx = DOME.x, cz = DOME.z, halfL = DOME.len / 2, R = DOME.r;
   const g = new THREE.Group(); g.name = 'roof'; scene.add(g);
@@ -89,51 +90,13 @@ export function buildRoof(scene, fx) {
   }
   buildWinterPlanting(g, beds, { soil: soilMat, metal: M.copper });
 
-  // ---- centre tree (instanced needles, warm bulbs, star) ----
-  const tree = new THREE.Group(); tree.name = 'roof-christmas-tree'; tree.position.set(cx + 1.2, FY, cz); g.add(tree);
-  const TH = 2.55, TR = 0.95;
-  B.add(new THREE.CylinderGeometry(0.62, 0.7, 0.32, 32), M.walnut, [cx + 1.2, FY + 0.16, cz]);
-  B.add(new THREE.CylinderGeometry(0.6, 0.6, 0.02, 32), soilMat, [cx + 1.2, FY + 0.33, cz]);
-  for (const h of [.055, .285]) B.add(new THREE.TorusGeometry(h < .1 ? .684 : .636, .014, 6, 40), M.copper, [cx + 1.2, FY + h, cz], [Math.PI / 2, 0, 0]);
-  const fir = buildWinterFir(tree, { height: TH, radius: TR });
-  const garlandPoints = [];
-  for (let i = 0; i <= 360; i++) {
-    const t = i / 360, h = .64 + t * 1.78, a = t * Math.PI * 2 * 5;
-    const r = fir.surfaceRadius(h, a) + .014;
-    garlandPoints.push(new THREE.Vector3(Math.cos(a) * r, h, Math.sin(a) * r));
-  }
-  const cable = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(garlandPoints), 360, .004, 5, false), new THREE.MeshStandardMaterial({ color: 0x354b39, roughness: .7 }), 0, 0, 0, tree, { cast: false });
-  cable.name = 'roof-tree-light-cable';
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), 144);
-  bulbs.name = 'roof-tree-lights';
-  for (let i = 0; i < bulbs.count; i++) {
-    const p = garlandPoints[Math.round(i / (bulbs.count - 1) * 360)];
-    mtx.makeTranslation(p.x, p.y, p.z); bulbs.setMatrixAt(i, mtx);
-    bulbs.setColorAt(i, col.setRGB(1, .78, .49).multiplyScalar(1.12 + (i % 3) * .10));
-  }
-  tree.add(bulbs);
-  const ornamentTips = fir.tips.filter((tip, i) => tip.tier < 5 && i % 2 === 0);
-  const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.042, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .28, metalness: .52 }), ornamentTips.length);
-  balls.name = 'roof-tree-ornaments';
-  const bc = [0x9e1b1f, 0xc9a24a, 0xe8dcc4, 0x2e5a4a];
-  const ornaments = new Batcher();
-  ornamentTips.forEach(({ point }, i) => {
-    mtx.makeTranslation(point.x, point.y - .082, point.z); balls.setMatrixAt(i, mtx); balls.setColorAt(i, col.set(bc[i % 4]));
-    ornaments.add(new THREE.CylinderGeometry(.0015, .0015, .040, 4), M.copper, [point.x, point.y - .020, point.z]);
-    ornaments.add(new THREE.CylinderGeometry(.012, .013, .010, 8), M.copper, [point.x, point.y - .040, point.z]);
-  });
-  tree.add(balls);
-  ornaments.build(tree, 'roof-tree-ornament-hooks');
-  for (let i = 0; i < 6; i++) { const { point, angle } = fir.tips[3 + i * 7]; const cc = candyCane(0.12); cc.position.copy(point).add(new THREE.Vector3(0, -.10, 0)); cc.rotation.y = -angle + Math.PI / 2; tree.add(cc); }
-  const starGeo = new THREE.ExtrudeGeometry(starShape(0.13, 0.055), { depth: 0.035, bevelEnabled: true, bevelSize: 0.01, bevelThickness: 0.01, bevelSegments: 2 }); starGeo.center();
-  const star = mesh(starGeo, new THREE.MeshStandardMaterial({ color: 0xffd27a, emissive: 0xffb040, emissiveIntensity: 2.0, metalness: 0.6, roughness: 0.3 }), 0, TH + 0.08, 0, tree, { cast: false });
-  const starGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: starFlareTexture(), color: 0xffd090, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.8 }));
-  starGlow.scale.setScalar(0.55); starGlow.position.copy(star.position); tree.add(starGlow);
-  const treeHit = new THREE.Mesh(new THREE.ConeGeometry(TR * 0.8, TH - 0.3, 10), new THREE.MeshBasicMaterial({ visible: false }));
-  treeHit.position.y = 0.35 + (TH - 0.3) / 2; tree.add(treeHit);
-  const wob = { x: 0, v: 0 };
-  makeInteractive(treeHit, '点击 · 摇一摇温室圣诞树', () => { wob.v += 1.2; [1318, 1568, 1760].forEach((f, i) => sfxBell(f, 0.08, i * 0.12)); });
-  collisionLevel.current = 1; addCircleCollider(cx + 1.2, cz, 0.75, 'roof-tree'); collisionLevel.current = 0;
+  // The photo tree fits the same footprint; the route to the terrace stays open.
+  const memoryTree = buildLuxuryMemoryTree(treeOptions);
+  memoryTree.group.position.set(cx + 1.2, FY, cz);
+  g.add(memoryTree.group);
+  collisionLevel.current = 1;
+  addCircleCollider(cx + 1.2, cz, 0.75, 'roof-tree');
+  collisionLevel.current = 0;
 
   // ---- string lights draped along every glass rib ----
   const ribBulbs = [];
@@ -386,13 +349,10 @@ export function buildRoof(scene, fx) {
 
   return {
     group: g,
-    terraceBoy, seat, seats, terrace, setCoopMode,
+    terraceBoy, seat, seats, terrace, setCoopMode, memoryTree,
     update(t, dt, viewer) {
       if (terraceBoy.root.visible) terraceBoy.update(t, dt, viewer);
-      wob.v += (-30 * wob.x - 2.5 * wob.v) * dt; wob.x += wob.v * dt;
-      tree.rotation.z = wob.x * 0.06; tree.rotation.x = wob.x * 0.03;
-      star.rotation.y += dt * 0.4;
-      starGlow.material.rotation = t * 0.2;
+      memoryTree.update(t, dt, viewer);
     },
   };
 }

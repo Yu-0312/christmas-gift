@@ -213,6 +213,6 @@ export function installCoop({ app, scene, camera, player, walker, rosePlanet, fx
   };
   app.coop=api;
   syncCoopMode();
-  ui=createCoopUI({client,onPanel(open){app.coopPanelOpen=open;player.keys.clear();player.enabled=!open&&!app.dialogueOpen;if(open&&player.locked)document.exitPointerLock?.();},onWave(){waveUntil=performance.now()+2400;fx.toast('向對方揮揮手。');}});
+  ui=createCoopUI({client,onPanel(open){app.coopPanelOpen=open;player.keys.clear();player.enabled=!open&&!app.dialogueOpen&&!app.treeMemoryOpen;if(open&&player.locked)document.exitPointerLock?.();},onWave(){waveUntil=performance.now()+2400;fx.toast('向對方揮揮手。');}});
   return api;
 }

@@ -15,6 +15,8 @@ import { createFX } from './fx.js';
 import { buildGifts, gifts, openGift, resetGifts, updateGifts, setToyPointMode } from './gifts.js';
 import { buildShip, SHIP, DOME } from './ship.js';
 import { buildRoof, ROOF } from './roof.js';
+import { TREE_PHOTOS } from './tree-photo-data.js';
+import { createTreeMemoryUI } from './tree-memory-ui.js';
 import { FIREWORKS_SEATS } from './roof-layout.js';
 import { isOutsideGreenhouse } from './roof-viewing.js';
 import { createForeverMoment } from './forever.js';
@@ -125,7 +127,10 @@ async function init() {
 
   setLoad(0.6, '建造阿尔忒弥斯号外壳…'); await nextFrame();
   const ship = buildShip(scene);
-  const roof = buildRoof(scene, fx);
+  const roof = buildRoof(scene, fx, {
+    photos: TREE_PHOTOS, resolveAsset: assetURL,
+    onPhoto: index => app.openTreeMemory?.(index),
+  });
   app.roof = roof;
   const rosePlanet = buildRosePlanet(scene);
   app.rosePlanet = rosePlanet;
@@ -164,9 +169,28 @@ async function init() {
 
   // player
   const player = new Player(camera, canvas);
-  const walker = new PlanetWalker({ camera, canvas, navigation: rosePlanet.navigation, isActive: () => app.atRose && !app.transition && !app.dialogueOpen && !app.coopPanelOpen, onStep: () => sfxStep(.45) });
+  const walker = new PlanetWalker({ camera, canvas, navigation: rosePlanet.navigation, isActive: () => app.atRose && !app.transition && !app.dialogueOpen && !app.coopPanelOpen && !app.treeMemoryOpen, onStep: () => sfxStep(.45) });
   app.player = player;
   player.setLook(0, -0.04);
+
+  // Photo viewing is personal: it never moves or pauses the other traveller.
+  const treeCenter = roof.memoryTree.group.position;
+  const nearMemoryTree = () => app.started && player.level === 1 && !state.outside && !app.atRose
+    && !app.transition && !app.levelBusy && !app.seated && !app.dialogueOpen && !app.coopPanelOpen
+    && !isOutsideGreenhouse(camera.position, DOME)
+    && Math.hypot(player.pos.x - treeCenter.x, player.pos.z - treeCenter.z) <= 3.8;
+  const memoryUI = createTreeMemoryUI({
+    photos: TREE_PHOTOS, resolveAsset: assetURL, canOpen: nearMemoryTree,
+    onToggle: () => { if (nearMemoryTree()) roof.memoryTree.toggle(); },
+    onOpenChange(open) {
+      app.treeMemoryOpen = open;
+      player.keys.clear(); player.vel.set(0, 0, 0);
+      player.enabled = !open && !app.dialogueOpen && !app.coopPanelOpen;
+      if (open && player.locked) document.exitPointerLock?.();
+    },
+  });
+  app.openTreeMemory = index => memoryUI.open(index);
+  app.closeTreeMemory = () => memoryUI.close();
 
   // -------- moon placement: behind the ship from the 3/4 hero camera --------
   const HERO = { target: SHIP.center.clone() };
@@ -244,7 +268,7 @@ async function init() {
   }
   const SPACE_LABEL = { roof: '點擊 · 降落到頂樓溫室', window: '點擊 · 穿過舷窗回到生活艙', planet: '點擊 · 前往那顆小小的星球' };
   function doClick(ndc) {
-    if (app.dialogueOpen || app.coopPanelOpen) return;
+    if (app.dialogueOpen || app.coopPanelOpen || app.treeMemoryOpen) return;
     if (app.seated) { app.standUp(); return; }
     if (state.outside && !app.transition) {
       const k = pickSpace(ndc);
@@ -260,7 +284,7 @@ async function init() {
   }
   canvas.addEventListener('click', (e) => {
     if (walker.consumeDrag() || player.consumeDrag()) return; // it was a look-drag, not a click
-    if (!app.started || app.dialogueOpen) return;
+    if (!app.started || app.dialogueOpen || app.treeMemoryOpen) return;
     unlockAudio();
     if (player.locked) { if (app.held) { const r0 = pickAt(center); if (!r0 || r0.obj.userData.interact.priority === 0) { app.putDown(); return; } } doClick(center); return; }
     if (e.button !== 0) return;
@@ -280,7 +304,7 @@ async function init() {
   let hoverFrame = 0;
   function updateHover() {
     if (++hoverFrame % 2) return;
-    if (app.dialogueOpen) { hintEl.classList.remove('show'); return; }
+    if (app.dialogueOpen || app.treeMemoryOpen) { hintEl.classList.remove('show'); return; }
     if (state.outside && !app.transition && player.mouseIn) {
       const kind = pickSpace(player.mouse);
       if (kind) {
@@ -451,7 +475,7 @@ async function init() {
   function closeDialogue() {
     app.dialogueOpen = false; dialogueSource = null;
     document.getElementById('dialogue').hidden = true;
-    player.enabled = !app.coopPanelOpen; player.keys.clear();
+    player.enabled = !app.coopPanelOpen && !app.treeMemoryOpen; player.keys.clear();
   }
   function renderQuest() {
     const page = questPage(questState, tr);
@@ -746,6 +770,7 @@ async function init() {
   // ---------------- levels: cabin (0) <-> rooftop greenhouse (1), via the corridor lift ----------------
   const fadeEl = document.getElementById('fade');
   app.goLevel = (lvl) => {
+    memoryUI.close();
     if (app.seated) app.standUp();
     if (app.held) app.putDown();
     if (app.levelBusy || state.outside || app.transition || player.level === lvl) return;
@@ -809,7 +834,7 @@ async function init() {
   };
   // ---------------- keyboard ----------------
   window.addEventListener('keydown', (e) => {
-    if (!app.started || app.coopPanelOpen) return;
+    if (!app.started || app.coopPanelOpen || app.treeMemoryOpen) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
     unlockAudio();
     player.keys.add(e.code);
@@ -857,7 +882,8 @@ async function init() {
     hintEl.classList.remove('show');
     canvas.style.cursor = '';
   });
-  document.querySelectorAll('button').forEach((b) => b.addEventListener('mouseup', () => b.blur()));
+  // In-game controls release focus for walking; modal controls retain it for keyboard navigation.
+  document.querySelectorAll('button').forEach((b) => { if (!b.closest('dialog')) b.addEventListener('mouseup', () => b.blur()); });
   installCoop({app,scene,camera,player,walker,rosePlanet,fx});
 
 
@@ -907,6 +933,7 @@ async function init() {
     } else {
       player.update(dt);
     }
+    memoryUI.update(nearMemoryTree(), roof.memoryTree.expanded);
     // world updates
     for (const a of animated) {
       if (a.every) { a.acc += dt; if (a.acc < a.every) continue; a.acc = 0; }
